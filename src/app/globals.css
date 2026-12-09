@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+:root {
+  --background: #F9F6F0;
+  --foreground: #121212;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-ui: "Montserrat", "Helvetica Neue", Arial, sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
+

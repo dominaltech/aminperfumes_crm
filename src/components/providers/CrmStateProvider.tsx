@@ -1,0 +1,636 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  clearCrmTokens,
+  crmFetch,
+  getCrmTokens,
+  saveCrmTokens,
+} from "@/lib/api";
+import {
+  AuthStaffUser,
+  BillCartItem,
+  CustomerRecord,
+  DEFAULT_MANAGER_PERMISSIONS,
+  ManagerPermissions,
+  OfflineBillRecord,
+  OfflinePaymentMode,
+  OnlineOrderRecord,
+  Product,
+  ProductVariant,
+  ShopSettings,
+  StaffRole,
+} from "@/lib/types";
+
+const OFFLINE_QUEUE_KEY = "amin_crm_pwa_offline_bills";
+
+const DEFAULT_SETTINGS: ShopSettings = {
+  shopName: "AMIN Perfumes",
+  address: "42 Heritage Colaba Causeway, Mumbai 400001",
+  phone: "+91 98201 55410",
+  gstin: "27AABCA8942K1Z5",
+  invoiceFooter:
+    "Thank you for choosing AMIN Perfumes. Pure concentrated attars & fine EDPs.",
+  helperCanDiscount: false,
+  managerPermissions: DEFAULT_MANAGER_PERMISSIONS,
+};
+
+interface AnalyticsSnapshot {
+  onlineOrdersCount: number;
+  offlineBillsCount: number;
+  onlineTotal: number | null;
+  offlineTotal: number | null;
+  combinedTotal: number | null;
+}
+
+interface CrmStateContextValue {
+  ready: boolean;
+  loading: boolean;
+  staffUser: AuthStaffUser | null;
+  permissions: ManagerPermissions;
+  isAdmin: boolean;
+  showPrices: boolean;
+  showAnalytics: boolean;
+  showTotalSales: boolean;
+
+  settings: ShopSettings;
+  products: Product[];
+  customers: CustomerRecord[];
+  bills: OfflineBillRecord[];
+  onlineOrders: OnlineOrderRecord[];
+  analytics: AnalyticsSnapshot | null;
+
+  offlineQueueMode: boolean;
+  setOfflineQueueMode: (v: boolean) => void;
+  paperWidth: "58mm" | "80mm";
+  setPaperWidth: (w: "58mm" | "80mm") => void;
+  pendingOfflineCount: number;
+
+  // Cart & Billing draft
+  customerPhone: string;
+  customerName: string;
+  matchedCustomer: CustomerRecord | null;
+  updateCustomerPhone: (phone: string) => void;
+  setCustomerName: (name: string) => void;
+  cart: BillCartItem[];
+  cartSubtotal: number;
+  cartTotal: number;
+  discount: number;
+  setDiscount: (d: number) => void;
+  paymentMode: OfflinePaymentMode;
+  setPaymentMode: (m: OfflinePaymentMode) => void;
+  splitCash: number;
+  splitUpi: number;
+  setSplitCash: (v: number) => void;
+  setSplitUpi: (v: number) => void;
+  addItemToBill: (product: Product, variant: ProductVariant) => void;
+  updateCartQty: (variantId: string, qty: number) => void;
+  clearBillDraft: () => void;
+
+  loginStaff: (
+    identifier: string,
+    password: string,
+    expectedRole: "ADMIN" | "MANAGER"
+  ) => Promise<{ ok: boolean; error?: string }>;
+  logoutStaff: () => void;
+  refreshAll: () => Promise<void>;
+  saveAndCreateBill: () => Promise<OfflineBillRecord>;
+  syncOfflineBills: () => Promise<void>;
+  cancelBill: (billId: string) => Promise<void>;
+  adjustStock: (variantId: string, delta: number) => Promise<void>;
+  updateOrderStatus: (orderId: string, status: string) => Promise<void>;
+
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+}
+
+const CrmStateContext = createContext<CrmStateContextValue | null>(null);
+
+function makeUuid(): string {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `crm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function CrmStateProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [staffUser, setStaffUser] = useState<AuthStaffUser | null>(null);
+  const [permissions, setPermissions] = useState<ManagerPermissions>(
+    DEFAULT_MANAGER_PERMISSIONS
+  );
+  const [settings, setSettings] = useState<ShopSettings>(DEFAULT_SETTINGS);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [bills, setBills] = useState<OfflineBillRecord[]>([]);
+  const [onlineOrders, setOnlineOrders] = useState<OnlineOrderRecord[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsSnapshot | null>(null);
+
+  const [offlineQueueMode, setOfflineQueueMode] = useState(false);
+  const [paperWidth, setPaperWidth] = useState<"58mm" | "80mm">("80mm");
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [matchedCustomer, setMatchedCustomer] = useState<CustomerRecord | null>(
+    null
+  );
+  const [cart, setCart] = useState<BillCartItem[]>([]);
+  const [discount, setDiscountState] = useState(0);
+  const [paymentMode, setPaymentModeState] =
+    useState<OfflinePaymentMode>("UPI");
+  const [splitCash, setSplitCashState] = useState(0);
+  const [splitUpi, setSplitUpiState] = useState(0);
+
+  const isAdmin = staffUser?.role === "ADMIN";
+  const showPrices = isAdmin || permissions.canViewPrices;
+  const showAnalytics = isAdmin || permissions.canViewAnalytics;
+  const showTotalSales =
+    isAdmin || (permissions.canViewTotalSales && permissions.canViewPrices);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  // Register PWA Service Worker
+  useEffect(() => {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+  }, []);
+
+  const readQueuedBills = (): OfflineBillRecord[] => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      return raw ? (JSON.parse(raw) as OfflineBillRecord[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const writeQueuedBills = (list: OfflineBillRecord[]) => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(list));
+  };
+
+  const loadAuthorizedData = useCallback(
+    async (user: AuthStaffUser, perms: ManagerPermissions) => {
+      setLoading(true);
+      try {
+        const admin = user.role === "ADMIN";
+        const safe = async <T,>(
+          allowed: boolean,
+          fn: () => Promise<T>,
+          fallback: T
+        ): Promise<T> => {
+          if (!allowed) return fallback;
+          try {
+            return await fn();
+          } catch {
+            return fallback;
+          }
+        };
+
+        const [
+          settingsRes,
+          productsRes,
+          customersRes,
+          billsRes,
+          ordersRes,
+          analyticsRes,
+        ] = await Promise.all([
+          safe(true, () => crmFetch<ShopSettings>("/settings"), DEFAULT_SETTINGS),
+          safe(true, () => crmFetch<Product[]>("/products"), []),
+          safe(
+            admin || perms.canViewCustomers,
+            () => crmFetch<CustomerRecord[]>("/customers"),
+            []
+          ),
+          safe(
+            admin || perms.canViewBills || user.role === "HELPER",
+            () => crmFetch<OfflineBillRecord[]>("/bills"),
+            []
+          ),
+          safe(
+            admin || perms.canManageOrders,
+            () => crmFetch<OnlineOrderRecord[]>("/orders"),
+            []
+          ),
+          safe(
+            admin || perms.canViewAnalytics,
+            () => crmFetch<AnalyticsSnapshot>("/analytics/summary"),
+            null
+          ),
+        ]);
+
+        setSettings(settingsRes);
+        if (!admin && settingsRes.managerPermissions) {
+          setPermissions(settingsRes.managerPermissions);
+        }
+        setProducts(productsRes);
+        setCustomers(customersRes);
+        const queued = readQueuedBills();
+        setBills([...queued, ...billsRes]);
+        setOnlineOrders(ordersRes);
+        setAnalytics(analyticsRes);
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
+  const refreshAll = useCallback(async () => {
+    const { accessToken } = getCrmTokens();
+    if (!accessToken) {
+      setStaffUser(null);
+      setReady(true);
+      return;
+    }
+    try {
+      const me = await crmFetch<{
+        user: AuthStaffUser;
+        role: StaffRole;
+        managerPermissions?: ManagerPermissions;
+      }>("/auth/me");
+      const perms = me.managerPermissions ?? DEFAULT_MANAGER_PERMISSIONS;
+      setStaffUser(me.user);
+      setPermissions(perms);
+      await loadAuthorizedData(me.user, perms);
+    } catch {
+      clearCrmTokens();
+      setStaffUser(null);
+    } finally {
+      setReady(true);
+    }
+  }, [loadAuthorizedData]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  const loginStaff = async (
+    identifier: string,
+    password: string,
+    expectedRole: "ADMIN" | "MANAGER"
+  ) => {
+    try {
+      const res = await crmFetch<{
+        accessToken: string;
+        refreshToken: string;
+        user: AuthStaffUser;
+        managerPermissions: ManagerPermissions;
+      }>(
+        "/auth/staff/login",
+        {
+          method: "POST",
+          body: JSON.stringify({ identifier, password, expectedRole }),
+        },
+        false
+      );
+      saveCrmTokens(res.accessToken, res.refreshToken);
+      setStaffUser(res.user);
+      setPermissions(res.managerPermissions);
+      await loadAuthorizedData(res.user, res.managerPermissions);
+      showToast(`Signed in as ${res.user.name} (${res.user.role})`);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Login failed";
+      showToast(msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const logoutStaff = () => {
+    clearCrmTokens();
+    setStaffUser(null);
+    setProducts([]);
+    setBills([]);
+    setOnlineOrders([]);
+    setCustomers([]);
+    setCart([]);
+    showToast("Signed out.");
+  };
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((s, item) => s + (item.unitPrice ?? 0) * item.qty, 0),
+    [cart]
+  );
+  const cartTotal = Math.max(0, cartSubtotal - discount);
+  const pendingOfflineCount = bills.filter(
+    (b) => b.syncStatus === "PENDING"
+  ).length;
+
+  const updateCustomerPhone = (raw: string) => {
+    setCustomerPhone(raw);
+    const digits = raw.replace(/\D/g, "");
+    if (digits.length >= 10) {
+      const tail = digits.slice(-10);
+      const found = customers.find((c) => c.phone === tail) ?? null;
+      setMatchedCustomer(found);
+      if (found) setCustomerName(found.name);
+    } else {
+      setMatchedCustomer(null);
+    }
+  };
+
+  const recalcSplit = (nextTotal: number) => {
+    const half = Math.floor(nextTotal / 2);
+    setSplitCashState(half);
+    setSplitUpiState(nextTotal - half);
+  };
+
+  const addItemToBill = (product: Product, variant: ProductVariant) => {
+    if (variant.stock <= 0) {
+      showToast("Out of stock");
+      return;
+    }
+    setCart((prev) => {
+      const existing = prev.find((i) => i.variantId === variant.id);
+      let next: BillCartItem[];
+      if (existing) {
+        if (existing.qty >= variant.stock) {
+          showToast(`Max stock (${variant.stock}) reached`);
+          return prev;
+        }
+        next = prev.map((i) =>
+          i.variantId === variant.id ? { ...i, qty: i.qty + 1 } : i
+        );
+      } else {
+        next = [
+          ...prev,
+          {
+            productId: product.id,
+            variantId: variant.id,
+            productName: product.name,
+            mlSize: variant.mlSize,
+            sku: variant.sku,
+            unitPrice: variant.price,
+            qty: 1,
+            maxStock: variant.stock,
+          },
+        ];
+      }
+      const nextSub = next.reduce(
+        (s, it) => s + (it.unitPrice ?? 0) * it.qty,
+        0
+      );
+      recalcSplit(Math.max(0, nextSub - discount));
+      return next;
+    });
+  };
+
+  const updateCartQty = (variantId: string, qty: number) => {
+    setCart((prev) => {
+      const next =
+        qty <= 0
+          ? prev.filter((i) => i.variantId !== variantId)
+          : prev.map((i) =>
+              i.variantId === variantId
+                ? { ...i, qty: Math.min(i.maxStock, qty) }
+                : i
+            );
+      const nextSub = next.reduce(
+        (s, it) => s + (it.unitPrice ?? 0) * it.qty,
+        0
+      );
+      recalcSplit(Math.max(0, nextSub - discount));
+      return next;
+    });
+  };
+
+  const setDiscount = (d: number) => {
+    const canDiscount = isAdmin || permissions.canApplyDiscounts;
+    if (!canDiscount) return;
+    const clamped = Math.max(0, Math.min(cartSubtotal, d));
+    setDiscountState(clamped);
+    recalcSplit(Math.max(0, cartSubtotal - clamped));
+  };
+
+  const setPaymentMode = (m: OfflinePaymentMode) => {
+    setPaymentModeState(m);
+    recalcSplit(cartTotal);
+  };
+
+  const setSplitCash = (v: number) => {
+    const clamped = Math.max(0, Math.min(cartTotal, v));
+    setSplitCashState(clamped);
+    setSplitUpiState(cartTotal - clamped);
+  };
+
+  const setSplitUpi = (v: number) => {
+    const clamped = Math.max(0, Math.min(cartTotal, v));
+    setSplitUpiState(clamped);
+    setSplitCashState(cartTotal - clamped);
+  };
+
+  const clearBillDraft = () => {
+    setCart([]);
+    setDiscountState(0);
+    setCustomerPhone("");
+    setCustomerName("");
+    setMatchedCustomer(null);
+  };
+
+  const saveAndCreateBill = async (): Promise<OfflineBillRecord> => {
+    const idempotencyKey = makeUuid();
+    const custName = customerName.trim() || "Walk-in Guest";
+    const custPhone = customerPhone.trim() || "Walk-in";
+
+    if (!offlineQueueMode) {
+      try {
+        const created = await crmFetch<OfflineBillRecord>("/bills", {
+          method: "POST",
+          body: JSON.stringify({
+            idempotencyKey,
+            customerName: custName,
+            customerPhone: custPhone,
+            discount,
+            paymentMode,
+            cashAmount: paymentMode === "SPLIT" ? splitCash : undefined,
+            upiAmount: paymentMode === "SPLIT" ? splitUpi : undefined,
+            items: cart.map((c) => ({ variantId: c.variantId, qty: c.qty })),
+          }),
+        });
+        clearBillDraft();
+        await refreshAll();
+        showToast(`Bill ${created.billNo} saved & stock synced!`);
+        return created;
+      } catch (err) {
+        if (err instanceof Error && !err.message.includes("Failed to fetch")) {
+          throw err;
+        }
+      }
+    }
+
+    const queued: OfflineBillRecord = {
+      id: `queued-${Date.now()}`,
+      billNo: `OFFLINE-${Date.now().toString().slice(-5)}`,
+      idempotencyKey,
+      customerName: custName,
+      customerPhone: custPhone,
+      items: cart,
+      subtotal: showPrices ? cartSubtotal : null,
+      discount: showPrices ? discount : null,
+      total: showPrices ? cartTotal : null,
+      paymentMode,
+      cashAmount: paymentMode === "SPLIT" ? splitCash : null,
+      upiAmount: paymentMode === "SPLIT" ? splitUpi : null,
+      createdBy: staffUser?.name ?? "Staff",
+      createdById: staffUser?.id ?? "",
+      status: "ACTIVE",
+      syncStatus: "PENDING",
+      createdAt: new Date().toISOString(),
+    };
+
+    const existingQueue = readQueuedBills();
+    writeQueuedBills([queued, ...existingQueue]);
+    setBills((prev) => [queued, ...prev]);
+    clearBillDraft();
+    showToast(`Queued offline (${queued.billNo}). Tap SYNC when online.`);
+    return queued;
+  };
+
+  const syncOfflineBills = async () => {
+    const queue = readQueuedBills();
+    if (queue.length === 0) return;
+
+    const remaining: OfflineBillRecord[] = [];
+    for (const bill of queue) {
+      try {
+        await crmFetch("/bills", {
+          method: "POST",
+          body: JSON.stringify({
+            idempotencyKey: bill.idempotencyKey,
+            customerName: bill.customerName,
+            customerPhone: bill.customerPhone,
+            discount: bill.discount ?? 0,
+            paymentMode: bill.paymentMode,
+            cashAmount: bill.cashAmount ?? undefined,
+            upiAmount: bill.upiAmount ?? undefined,
+            items: bill.items.map((it) => ({
+              variantId: it.variantId,
+              qty: it.qty,
+            })),
+          }),
+        });
+      } catch {
+        remaining.push(bill);
+      }
+    }
+
+    writeQueuedBills(remaining);
+    await refreshAll();
+    showToast(
+      remaining.length === 0
+        ? "All queued bills synced to Supabase!"
+        : `${remaining.length} bill(s) still pending.`
+    );
+  };
+
+  const cancelBill = async (billId: string) => {
+    await crmFetch(`/bills/${billId}/cancel`, { method: "POST" });
+    await refreshAll();
+    showToast("Bill cancelled & stock restored.");
+  };
+
+  const adjustStock = async (variantId: string, delta: number) => {
+    await crmFetch("/stock/adjust", {
+      method: "POST",
+      body: JSON.stringify({ variantId, delta }),
+    });
+    await refreshAll();
+    showToast("Stock updated in Supabase.");
+  };
+
+  const updateOrderStatus = async (orderId: string, status: string) => {
+    await crmFetch(`/orders/${orderId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+    await refreshAll();
+    showToast(`Order updated to ${status}.`);
+  };
+
+  return (
+    <CrmStateContext.Provider
+      value={{
+        ready,
+        loading,
+        staffUser,
+        permissions,
+        isAdmin,
+        showPrices,
+        showAnalytics,
+        showTotalSales,
+        settings,
+        products,
+        customers,
+        bills,
+        onlineOrders,
+        analytics,
+        offlineQueueMode,
+        setOfflineQueueMode,
+        paperWidth,
+        setPaperWidth,
+        pendingOfflineCount,
+        customerPhone,
+        customerName,
+        matchedCustomer,
+        updateCustomerPhone,
+        setCustomerName,
+        cart,
+        cartSubtotal,
+        cartTotal,
+        discount,
+        setDiscount,
+        paymentMode,
+        setPaymentMode,
+        splitCash,
+        splitUpi,
+        setSplitCash,
+        setSplitUpi,
+        addItemToBill,
+        updateCartQty,
+        clearBillDraft,
+        loginStaff,
+        logoutStaff,
+        refreshAll,
+        saveAndCreateBill,
+        syncOfflineBills,
+        cancelBill,
+        adjustStock,
+        updateOrderStatus,
+        toastMessage,
+        showToast,
+      }}
+    >
+      {children}
+      {toastMessage && (
+        <div className="no-print fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full border border-[#C5A059] bg-[#121212] px-5 py-2.5 text-xs font-medium text-white shadow-xl lg:bottom-6">
+          {toastMessage}
+        </div>
+      )}
+    </CrmStateContext.Provider>
+  );
+}
+
+export function useCrmState() {
+  const ctx = useContext(CrmStateContext);
+  if (!ctx) {
+    throw new Error("useCrmState must be used inside CrmStateProvider");
+  }
+  return ctx;
+}

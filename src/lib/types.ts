@@ -1,0 +1,122 @@
+export type StaffRole = "ADMIN" | "MANAGER" | "HELPER";
+export type OfflinePaymentMode = "CASH" | "UPI" | "CARD" | "SPLIT";
+
+export interface ManagerPermissions {
+  canViewAnalytics: boolean;
+  canViewTotalSales: boolean;
+  canViewPrices: boolean;
+  canViewReports: boolean;
+  canManageProducts: boolean;
+  canManageStock: boolean;
+  canManageOrders: boolean;
+  canViewBills: boolean;
+  canViewCustomers: boolean;
+  canManageMarketing: boolean;
+  canApplyDiscounts: boolean;
+}
+
+export const DEFAULT_MANAGER_PERMISSIONS: ManagerPermissions = {
+  canViewAnalytics: false,
+  canViewTotalSales: false,
+  canViewPrices: false,
+  canViewReports: false,
+  canManageProducts: true,
+  canManageStock: true,
+  canManageOrders: true,
+  canViewBills: true,
+  canViewCustomers: true,
+  canManageMarketing: false,
+  canApplyDiscounts: false,
+};
+
+export interface AuthStaffUser {
+  id: string;
+  name: string;
+  username: string;
+  phone: string;
+  role: StaffRole;
+}
+
+export interface ProductVariant {
+  id: string;
+  productId: string;
+  mlSize: string;
+  price: number | null;
+  stock: number;
+  sku: string;
+  lowStockThreshold: number;
+}
+
+export interface Product {
+  id: string;
+  slug: string;
+  name: string;
+  brand: string;
+  category: string;
+  images: string[];
+  isActive: boolean;
+  variants: ProductVariant[];
+}
+
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  phone: string;
+  visitsCount: number;
+  totalSpend: number | null;
+}
+
+export interface BillCartItem {
+  productId: string;
+  variantId: string;
+  productName: string;
+  mlSize: string;
+  sku: string;
+  unitPrice: number | null;
+  qty: number;
+  maxStock: number;
+}
+
+export interface OfflineBillRecord {
+  id: string;
+  billNo: string;
+  idempotencyKey: string;
+  customerName: string;
+  customerPhone: string;
+  items: BillCartItem[];
+  subtotal: number | null;
+  discount: number | null;
+  total: number | null;
+  paymentMode: OfflinePaymentMode;
+  cashAmount?: number | null;
+  upiAmount?: number | null;
+  createdBy: string;
+  createdById: string;
+  status: "ACTIVE" | "CANCELLED";
+  syncStatus: "SYNCED" | "PENDING";
+  createdAt: string;
+}
+
+export interface OnlineOrderRecord {
+  id: string;
+  orderNo: string;
+  customerName: string;
+  customerPhone: string;
+  itemsSummary: string;
+  total: number | null;
+  orderStatus: "PLACED" | "CONFIRMED" | "PACKED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+  paymentStatus: string;
+  addressText: string;
+  createdAt: string;
+}
+
+export interface ShopSettings {
+  shopName: string;
+  address: string;
+  phone: string;
+  gstin: string;
+  invoiceFooter: string;
+  helperCanDiscount: boolean;
+  managerPermissions: ManagerPermissions;
+}
+
