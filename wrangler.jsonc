@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "amin-perfumes-crm",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "amin-perfumes-crm"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://hcruduyireiynsewiikp.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhjcnVkdXlpcmVpeW5zZXdpaWtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2MTg0NTIsImV4cCI6MjExMjE5NDQ1Mn0.sV8t_vbJH-eVu75da9O8QRR6xZ9I5XG-S-oC4VDtREw"
+  }
+}
+
