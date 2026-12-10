@@ -1,5 +1,5 @@
-const CACHE_NAME = "amin-crm-pwa-v1";
-const APP_SHELL = ["/", "/bills", "/orders", "/stock", "/dashboard", "/login", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "amin-crm-pwa-v2";
+const APP_SHELL = ["/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -21,17 +21,17 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.pathname.startsWith("/api/")) return;
   if (event.request.method !== "GET") return;
+  if (url.origin !== self.location.origin) return;
 
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        if (res.ok && url.origin === self.location.origin) {
+        if (res.ok && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/images/") || APP_SHELL.includes(url.pathname))) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((m) => m || caches.match("/")))
+      .catch(() => caches.match(event.request))
   );
 });
-

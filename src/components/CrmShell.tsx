@@ -15,6 +15,7 @@ import {
   ShoppingBag,
   WifiOff,
 } from "lucide-react";
+import { CrmLoginForm } from "@/components/CrmLoginForm";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -52,22 +53,20 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
-  useEffect(() => {
-    if (ready && !staffUser && pathname !== "/login") {
-      router.replace("/login");
-    }
-  }, [ready, staffUser, pathname, router]);
-
   if (pathname === "/login") {
     return <>{children}</>;
   }
 
-  if (!ready || !staffUser) {
+  if (!ready) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#0A0A0B] text-xs uppercase tracking-[0.25em] text-[#D4AF37]">
-        Loading AMIN CRM PWA...
+        Checking CRM Session...
       </div>
     );
+  }
+
+  if (!staffUser) {
+    return <CrmLoginForm />;
   }
 
   const navItems: Array<{
