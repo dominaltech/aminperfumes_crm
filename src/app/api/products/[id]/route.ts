@@ -29,6 +29,7 @@ export async function PATCH(
     brand?: string;
     category?: string;
     isActive?: boolean;
+    images?: string[];
     variants?: Array<{
       id?: string;
       mlSize: string;
@@ -44,6 +45,9 @@ export async function PATCH(
   if (body.brand !== undefined) patch.brand = body.brand.trim();
   if (body.category !== undefined) patch.category = body.category.trim();
   if (body.isActive !== undefined) patch.isActive = Boolean(body.isActive);
+  if (Array.isArray(body.images) && body.images.length > 0) {
+    patch.images = body.images.filter((u) => typeof u === "string" && u.trim());
+  }
 
   const { error } = await sb.from("Product").update(patch).eq("id", id);
   if (error) {

@@ -6,14 +6,18 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
   clearCrmTokens,
+  CrmApiError,
   crmFetch,
   getCrmTokens,
   saveCrmTokens,
 } from "@/lib/api";
+import { compressImageToWebP } from "@/lib/image-compress";
+import { syncCrmMediaCache } from "@/lib/media-cache";
 import {
   AuthStaffUser,
   BillCartItem,
@@ -32,6 +36,7 @@ import {
 } from "@/lib/types";
 
 const OFFLINE_QUEUE_KEY = "amin_crm_pwa_offline_bills";
+const OFFLINE_SNAPSHOT_KEY = "amin_crm_offline_snapshot_v1";
 
 const DEFAULT_SETTINGS: ShopSettings = {
   shopName: "AMIN Perfumes",
@@ -169,6 +174,7 @@ interface CrmStateContextValue {
       name?: string;
       brand?: string;
       category?: string;
+      images?: string[];
       isActive?: boolean;
       variants?: Array<{
         id?: string;
@@ -179,6 +185,25 @@ interface CrmStateContextValue {
       }>;
     }
   ) => Promise<void>;
+  uploadProductImage: (file: File) => Promise<string>;
+  createProductsBulk: (
+    items: Array<{
+      name: string;
+      brand: string;
+      category: string;
+      images?: string[];
+      variants: Array<{
+        mlSize: string;
+        price: number;
+        stock: number;
+        sku: string;
+        lowStockThreshold?: number;
+      }>;
+    }>
+  ) => Promise<{
+    createdCount: number;
+    errors: Array<{ index: number; name: string; error: string }>;
+  }>;
   deleteProduct: (id: string) => Promise<void>;
   updateSettings: (next: Partial<ShopSettings>) => Promise<void>;
 
@@ -215,6 +240,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   const [isStandalone, setIsStandalone] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
 
+  const syncingRef = useRef(false);
   const [offlineQueueMode, setOfflineQueueMode] = useState(false);
   const [paperWidth, setPaperWidth] = useState<"58mm" | "80mm">("80mm");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -300,6 +326,41 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(list));
   };
 
+  interface OfflineSnapshot {
+    staffUser: AuthStaffUser;
+    permissions: ManagerPermissions;
+    settings: ShopSettings;
+    products: Product[];
+    customers: CustomerRecord[];
+    bills: OfflineBillRecord[];
+    onlineOrders: OnlineOrderRecord[];
+    stockLedger: StockLedgerRecord[];
+  }
+
+  const readOfflineSnapshot = (): OfflineSnapshot | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = localStorage.getItem(OFFLINE_SNAPSHOT_KEY);
+      return raw ? (JSON.parse(raw) as OfflineSnapshot) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeOfflineSnapshot = (snap: OfflineSnapshot) => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(OFFLINE_SNAPSHOT_KEY, JSON.stringify(snap));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const clearOfflineSnapshot = () => {
+    if (typeof window === "undefined") return;
+    localStorage.removeItem(OFFLINE_SNAPSHOT_KEY);
+  };
+
   const loadAuthorizedData = useCallback(
     async (user: AuthStaffUser, perms: ManagerPermissions) => {
       setLoading(true);
@@ -371,10 +432,29 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         setProducts(productsRes);
         setCustomers(customersRes);
         const queued = readQueuedBills();
-        setBills([...queued, ...billsRes]);
+        const mergedBills = [...queued, ...billsRes];
+        setBills(mergedBills);
         setOnlineOrders(ordersRes);
         setStockLedger(ledgerRes);
         setAnalytics(analyticsRes);
+
+        const resolvedPerms =
+          !admin && settingsRes.managerPermissions
+            ? settingsRes.managerPermissions
+            : perms;
+        writeOfflineSnapshot({
+          staffUser: user,
+          permissions: resolvedPerms,
+          settings: settingsRes,
+          products: productsRes,
+          customers: customersRes,
+          bills: billsRes,
+          onlineOrders: ordersRes,
+          stockLedger: ledgerRes,
+        });
+
+        const imgUrls = productsRes.flatMap((p) => p.images || []);
+        void syncCrmMediaCache(imgUrls);
       } finally {
         setLoading(false);
       }
@@ -404,9 +484,28 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       setStaffUser(me.user);
       setPermissions(perms);
       setReady(true);
-      void loadAuthorizedData(me.user, perms);
-    } catch {
+      await loadAuthorizedData(me.user, perms);
+    } catch (err) {
+      const isAuthRejected =
+        err instanceof CrmApiError && (err.status === 401 || err.status === 403);
+      if (!isAuthRejected) {
+        const snap = readOfflineSnapshot();
+        if (snap) {
+          const queued = readQueuedBills();
+          setStaffUser(snap.staffUser);
+          setPermissions(snap.permissions);
+          setSettings(snap.settings);
+          setProducts(snap.products);
+          setCustomers(snap.customers);
+          setBills([...queued, ...snap.bills]);
+          setOnlineOrders(snap.onlineOrders);
+          setStockLedger(snap.stockLedger);
+          setReady(true);
+          return;
+        }
+      }
       clearCrmTokens();
+      clearOfflineSnapshot();
       setStaffUser(null);
       setReady(true);
     }
@@ -450,6 +549,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
 
   const logoutStaff = () => {
     clearCrmTokens();
+    clearOfflineSnapshot();
     setStaffUser(null);
     setProducts([]);
     setBills([]);
@@ -651,46 +751,93 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     return queued;
   };
 
-  const syncOfflineBills = async () => {
+  const syncOfflineBills = useCallback(async () => {
+    if (syncingRef.current) return;
     const queue = readQueuedBills();
     if (queue.length === 0) return;
 
-    const remaining: OfflineBillRecord[] = [];
-    for (const bill of queue) {
-      try {
-        await crmFetch("/bills", {
-          method: "POST",
-          body: JSON.stringify({
-            idempotencyKey: bill.idempotencyKey,
-            customerName: bill.customerName,
-            customerPhone: bill.customerPhone,
-            discount: bill.discount ?? 0,
-            paymentMode: bill.paymentMode,
-            cashAmount: bill.cashAmount ?? undefined,
-            upiAmount: bill.upiAmount ?? undefined,
-            note: bill.note ?? undefined,
-            items: bill.items.map((it) => ({
-              variantId: it.variantId,
-              qty: it.qty,
-            })),
-          }),
-        });
-      } catch (err) {
-        remaining.push({
-          ...bill,
-          syncError: err instanceof Error ? err.message : "Sync failed",
+    syncingRef.current = true;
+    try {
+      const remaining: OfflineBillRecord[] = [];
+      for (const bill of queue) {
+        try {
+          await crmFetch("/bills", {
+            method: "POST",
+            body: JSON.stringify({
+              idempotencyKey: bill.idempotencyKey,
+              customerName: bill.customerName,
+              customerPhone: bill.customerPhone,
+              discount: bill.discount ?? 0,
+              paymentMode: bill.paymentMode,
+              cashAmount: bill.cashAmount ?? undefined,
+              upiAmount: bill.upiAmount ?? undefined,
+              note: bill.note ?? undefined,
+              items: bill.items.map((it) => ({
+                variantId: it.variantId,
+                qty: it.qty,
+              })),
+            }),
+          });
+        } catch (err) {
+          remaining.push({
+            ...bill,
+            syncError: err instanceof Error ? err.message : "Sync failed",
+          });
+        }
+      }
+
+      writeQueuedBills(remaining);
+      await refreshAll();
+      showToast(
+        remaining.length === 0
+          ? "All queued bills auto-synced to Supabase!"
+          : `${remaining.length} bill(s) could not sync — see details on Bills tab.`
+      );
+    } finally {
+      syncingRef.current = false;
+    }
+  }, [refreshAll, showToast]);
+
+  // Auto-sync queued offline bills & detect fresh product/image updates from Admin/Manager on reconnect or tab focus
+  useEffect(() => {
+    if (typeof window === "undefined" || !staffUser) return;
+
+    const handleOnline = () => {
+      setOfflineQueueMode(false);
+      const q = readQueuedBills();
+      if (q.length > 0) {
+        void syncOfflineBills();
+      } else {
+        void syncCrmMediaCache().then(({ catalogChanged, imagesUpdated }) => {
+          if (catalogChanged || imagesUpdated) {
+            void refreshAll();
+          }
         });
       }
-    }
+    };
 
-    writeQueuedBills(remaining);
-    await refreshAll();
-    showToast(
-      remaining.length === 0
-        ? "All queued bills synced to Supabase!"
-        : `${remaining.length} bill(s) could not sync — see details on Bills tab.`
-    );
-  };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        const q = readQueuedBills();
+        if (q.length > 0) {
+          void syncOfflineBills();
+        } else {
+          void syncCrmMediaCache().then(({ catalogChanged, imagesUpdated }) => {
+            if (catalogChanged || imagesUpdated) {
+              void refreshAll();
+            }
+          });
+        }
+      }
+    };
+
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [staffUser, refreshAll, syncOfflineBills]);
 
   const discardQueuedBill = (billId: string) => {
     const remaining = readQueuedBills().filter((b) => b.id !== billId);
@@ -766,13 +913,50 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast("Customer deleted.");
   };
 
+  const uploadProductImage = async (file: File) => {
+    const compressed = await compressImageToWebP(file, {
+      maxWidth: 1200,
+      maxHeight: 1200,
+      quality: 0.82,
+    });
+    const fd = new FormData();
+    fd.append("file", compressed);
+    const res = await crmFetch<{ url: string }>("/storage/upload", {
+      method: "POST",
+      body: fd,
+    });
+    void syncCrmMediaCache([res.url]);
+    return res.url;
+  };
+
   const createProduct: CrmStateContextValue["createProduct"] = async (payload) => {
     await crmFetch("/products", {
       method: "POST",
       body: JSON.stringify(payload),
     });
     await refreshAll();
-    showToast(`Product "${payload.name}" added.`);
+    showToast(`Product "${payload.name}" added & synced.`);
+  };
+
+  const createProductsBulk: CrmStateContextValue["createProductsBulk"] = async (
+    items
+  ) => {
+    const res = await crmFetch<{
+      createdCount: number;
+      errors: Array<{ index: number; name: string; error: string }>;
+    }>("/products/bulk", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    });
+    await refreshAll();
+    if (res.errors.length > 0) {
+      showToast(
+        `Added ${res.createdCount} product(s); ${res.errors.length} skipped: ${res.errors[0].error}`
+      );
+    } else {
+      showToast(`Added ${res.createdCount} product(s) to Supabase!`);
+    }
+    return res;
   };
 
   const updateProduct: CrmStateContextValue["updateProduct"] = async (
@@ -867,6 +1051,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         updateCustomer,
         deleteCustomer,
         createProduct,
+        createProductsBulk,
+        uploadProductImage,
         updateProduct,
         deleteProduct,
         updateSettings,

@@ -89,12 +89,19 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.getByPlaceholder("Customer full name").fill("Playwright Guest");
     await page.getByPlaceholder("e.g. 9820123456").fill("9998887766");
     await page.getByRole("button", { name: /Save Customer/i }).click();
-    await expect(page.getByText("Playwright Guest")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Save Customer/i })
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("Playwright Guest", { exact: true })
+    ).toBeVisible();
 
     await page.getByRole("button", { name: "Edit Playwright Guest" }).click();
     await page.getByPlaceholder("Customer full name").fill("Playwright Guest Edited");
     await page.getByRole("button", { name: /Update Customer/i }).click();
-    await expect(page.getByText("Playwright Guest Edited")).toBeVisible();
+    await expect(
+      page.getByText("Playwright Guest Edited", { exact: true })
+    ).toBeVisible();
 
     await page
       .getByRole("button", { name: "Delete Playwright Guest Edited" })
@@ -118,6 +125,26 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
 
     await page.getByRole("button", { name: /Stock Ledger/i }).click();
     await expect(page.getByText(/MANUAL_ADJUST/i).first()).toBeVisible();
+
+    // Test Single & Bulk Add Product modal UI + Upload control + Offline snapshot + Catalog version API
+    await page.getByRole("button", { name: /^Bulk Add$/i }).click();
+    await expect(
+      page.getByText(/Add multiple fragrances in one batch/i)
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Single Product/i }).click();
+    await expect(page.getByText(/Upload Photo \(Auto WebP\)/i)).toBeVisible();
+    await page.getByRole("button", { name: /Close modal/i }).click();
+
+    const cacheAndVersionOk = await page.evaluate(async () => {
+      const snap = localStorage.getItem("amin_crm_offline_snapshot_v1");
+      const token = localStorage.getItem("amin_crm_access_token");
+      const vRes = await fetch("/api/catalog/version", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const vJson = vRes.ok ? await vRes.json() : null;
+      return Boolean(snap && vJson && typeof vJson.iv === "string");
+    });
+    expect(cacheAndVersionOk).toBe(true);
   });
 
   test("3. Admin POS Bill Create, Print Receipt, Cancel Restore & Settings Page", async ({

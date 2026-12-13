@@ -4,8 +4,11 @@ import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Boxes,
+  Copy,
   Edit3,
   History,
+  ImagePlus,
+  Layers,
   Lock,
   MinusCircle,
   PackagePlus,
@@ -13,6 +16,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
@@ -30,6 +34,8 @@ export default function CrmStockPage() {
     stockLedger,
     adjustStock,
     createProduct,
+    createProductsBulk,
+    uploadProductImage,
     updateProduct,
     deleteProduct,
     showToast,
@@ -50,16 +56,53 @@ export default function CrmStockPage() {
   );
   const [note, setNote] = useState("");
 
-  // Add / Edit Product modal
+  // Add / Edit Product modal (supports Single & Bulk Add + compressed WebP upload)
   const [prodModalOpen, setProdModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<"SINGLE" | "BULK">("SINGLE");
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [pName, setPName] = useState("");
   const [pBrand, setPBrand] = useState("AMIN Signature");
   const [pCategory, setPCategory] = useState("Oud");
+  const [pImageUrl, setPImageUrl] = useState("/images/prod-oud-elixir.webp");
+  const [uploadingSingleImg, setUploadingSingleImg] = useState(false);
   const [pActive, setPActive] = useState(true);
   const [pVariants, setPVariants] = useState<
     Array<{ id?: string; mlSize: string; price: string; stock: string; sku: string }>
   >([{ mlSize: "50ml", price: "2499", stock: "15", sku: "AMN-NEW-050" }]);
+
+  interface BulkProductDraft {
+    key: string;
+    name: string;
+    brand: string;
+    category: string;
+    imageUrl: string;
+    uploading: boolean;
+    mlSize: string;
+    price: string;
+    stock: string;
+    sku: string;
+  }
+
+  const makeBulkRow = (idx: number): BulkProductDraft => {
+    const stamp = Date.now().toString().slice(-4);
+    return {
+      key: `row-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      name: "",
+      brand: "AMIN Signature",
+      category: "Oud",
+      imageUrl: "/images/prod-oud-elixir.webp",
+      uploading: false,
+      mlSize: "50ml",
+      price: "2499",
+      stock: "20",
+      sku: `AMN-B${stamp}-${idx + 1}`,
+    };
+  };
+
+  const [bulkRows, setBulkRows] = useState<BulkProductDraft[]>(() => [
+    makeBulkRow(0),
+    makeBulkRow(1),
+  ]);
   const [saving, setSaving] = useState(false);
 
   const canStock = isAdmin || permissions.canManageStock;
@@ -99,11 +142,13 @@ export default function CrmStockPage() {
     );
   }
 
-  const openAddProduct = () => {
+  const openAddProduct = (mode: "SINGLE" | "BULK" = "SINGLE") => {
     setEditingProduct(null);
+    setModalMode(mode);
     setPName("");
     setPBrand("AMIN Signature");
     setPCategory("Oud");
+    setPImageUrl("/images/prod-oud-elixir.webp");
     setPActive(true);
     setPVariants([
       {
@@ -113,14 +158,17 @@ export default function CrmStockPage() {
         sku: `AMN-${Date.now().toString().slice(-4)}`,
       },
     ]);
+    setBulkRows([makeBulkRow(0), makeBulkRow(1)]);
     setProdModalOpen(true);
   };
 
   const openEditProduct = (prod: Product) => {
     setEditingProduct(prod);
+    setModalMode("SINGLE");
     setPName(prod.name);
     setPBrand(prod.brand);
     setPCategory(prod.category);
+    setPImageUrl(prod.images[0] || "/images/prod-oud-elixir.webp");
     setPActive(prod.isActive);
     setPVariants(
       prod.variants.map((v) => ({
@@ -134,6 +182,41 @@ export default function CrmStockPage() {
     setProdModalOpen(true);
   };
 
+  const handleSinglePhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingSingleImg(true);
+    try {
+      const url = await uploadProductImage(file);
+      setPImageUrl(url);
+      showToast("Compressed & uploaded product image to Supabase!");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploadingSingleImg(false);
+    }
+  };
+
+  const handleBulkPhotoUpload = async (rowKey: string, file: File | undefined) => {
+    if (!file) return;
+    setBulkRows((prev) =>
+      prev.map((r) => (r.key === rowKey ? { ...r, uploading: true } : r))
+    );
+    try {
+      const url = await uploadProductImage(file);
+      setBulkRows((prev) =>
+        prev.map((r) =>
+          r.key === rowKey ? { ...r, imageUrl: url, uploading: false } : r
+        )
+      );
+      showToast("Row photo compressed to WebP & uploaded!");
+    } catch (err) {
+      setBulkRows((prev) =>
+        prev.map((r) => (r.key === rowKey ? { ...r, uploading: false } : r))
+      );
+      showToast(err instanceof Error ? err.message : "Image upload failed");
+    }
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -143,6 +226,7 @@ export default function CrmStockPage() {
           name: pName,
           brand: pBrand,
           category: pCategory,
+          images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           isActive: pActive,
           variants: showPrices
             ? pVariants.map((v) => ({
@@ -158,6 +242,7 @@ export default function CrmStockPage() {
           name: pName,
           brand: pBrand,
           category: pCategory,
+          images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           variants: pVariants.map((v) => ({
             mlSize: v.mlSize,
             price: Number(v.price) || 0,
@@ -169,6 +254,39 @@ export default function CrmStockPage() {
       setProdModalOpen(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Product save failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveBulkProducts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validRows = bulkRows.filter((r) => r.name.trim().length > 0);
+    if (validRows.length === 0) {
+      showToast("Enter at least one product name to save.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await createProductsBulk(
+        validRows.map((r) => ({
+          name: r.name.trim(),
+          brand: r.brand.trim() || "AMIN Signature",
+          category: r.category || "Oud",
+          images: r.imageUrl.trim() ? [r.imageUrl.trim()] : undefined,
+          variants: [
+            {
+              mlSize: r.mlSize.trim() || "50ml",
+              price: Number(r.price) || 0,
+              stock: Number(r.stock) || 0,
+              sku: r.sku.trim(),
+            },
+          ],
+        }))
+      );
+      setProdModalOpen(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Bulk product save failed");
     } finally {
       setSaving(false);
     }
@@ -206,13 +324,22 @@ export default function CrmStockPage() {
           </p>
         </div>
         {canProducts && (isAdmin || showPrices) && (
-          <button
-            type="button"
-            onClick={openAddProduct}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold uppercase text-[#0A0A0B] hover:bg-neutral-200"
-          >
-            <PackagePlus className="h-3.5 w-3.5" /> Add Product
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openAddProduct("SINGLE")}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold uppercase text-[#0F172A] hover:bg-neutral-200"
+            >
+              <PackagePlus className="h-3.5 w-3.5" /> Add Product
+            </button>
+            <button
+              type="button"
+              onClick={() => openAddProduct("BULK")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-white hover:bg-white/20"
+            >
+              <Layers className="h-3.5 w-3.5 text-[#E7CF9B]" /> Bulk Add
+            </button>
+          </div>
         )}
       </div>
 
@@ -276,20 +403,27 @@ export default function CrmStockPage() {
                 className="rounded-xl border border-black/10 bg-white p-4 text-xs shadow-xs"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="font-serif text-lg font-bold text-[#0A0A0B]">
-                        {prod.name}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={prod.images[0] || "/images/prod-oud-elixir.webp"}
+                      alt={prod.name}
+                      className="h-14 w-14 shrink-0 rounded-lg border border-black/10 bg-neutral-50 object-cover"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate font-serif text-lg font-bold text-[#0A0A0B]">
+                          {prod.name}
+                        </p>
+                        {!prod.isActive && (
+                          <span className="shrink-0 rounded bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
+                            Hidden
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-neutral-500">
+                        {prod.brand} &middot; {prod.category}
                       </p>
-                      {!prod.isActive && (
-                        <span className="rounded bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
-                          Hidden
-                        </span>
-                      )}
                     </div>
-                    <p className="text-[11px] text-neutral-500">
-                      {prod.brand} &middot; {prod.category}
-                    </p>
                   </div>
                   {canProducts && (
                     <div className="flex items-center gap-1.5">
@@ -513,184 +647,473 @@ export default function CrmStockPage() {
         </div>
       )}
 
-      {/* Product Add/Edit Modal */}
+      {/* Product Single / Bulk Add & Edit Modal */}
       {prodModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <form
-            onSubmit={handleSaveProduct}
-            className="max-h-[90vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-2xl border border-black/10 bg-white p-5 text-xs text-[#0A0A0B] shadow-2xl"
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4">
+          <div
+            className={`max-h-[92vh] w-full overflow-y-auto rounded-2xl border border-black/10 bg-white p-5 text-xs text-[#0A0A0B] shadow-2xl ${
+              modalMode === "BULK" && !editingProduct ? "max-w-3xl" : "max-w-md"
+            }`}
           >
-            <div className="flex items-center justify-between border-b border-black/10 pb-3">
-              <h2 className="font-serif text-xl font-bold">
-                {editingProduct ? "Edit Product" : "Add New Fragrance"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setProdModalOpen(false)}
-                aria-label="Close modal"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="font-semibold">Product Name</label>
-              <input
-                required
-                value={pName}
-                onChange={(e) => setPName(e.target.value)}
-                placeholder="e.g. Shahi Kashmiri Saffron"
-                className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-3">
               <div>
-                <label className="font-semibold">Brand</label>
-                <input
-                  required
-                  value={pBrand}
-                  onChange={(e) => setPBrand(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-xs"
-                />
+                <h2 className="font-serif text-xl font-bold text-[#0F172A]">
+                  {editingProduct
+                    ? "Edit Product"
+                    : modalMode === "BULK"
+                    ? "Bulk Add Products"
+                    : "Add New Fragrance"}
+                </h2>
+                <p className="text-[11px] text-neutral-500">
+                  Images compress to WebP &amp; sync directly with Supabase Storage
+                </p>
               </div>
-              <div>
-                <label className="font-semibold">Category</label>
-                <select
-                  value={pCategory}
-                  onChange={(e) => setPCategory(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-xs"
-                >
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {editingProduct && (
-              <label className="flex items-center gap-2 font-semibold">
-                <input
-                  type="checkbox"
-                  checked={pActive}
-                  onChange={(e) => setPActive(e.target.checked)}
-                />
-                Visible on POS &amp; Storefront
-              </label>
-            )}
-
-            <div className="space-y-2 border-t border-black/10 pt-3">
-              <p className="font-bold uppercase tracking-wider text-neutral-600">
-                ML Variants
-              </p>
-              {pVariants.map((v, idx) => (
-                <div
-                  key={idx}
-                  className="grid grid-cols-4 gap-2 rounded-lg border border-black/10 bg-neutral-50 p-2"
-                >
-                  <input
-                    required
-                    value={v.mlSize}
-                    onChange={(e) =>
-                      setPVariants((prev) =>
-                        prev.map((it, i) =>
-                          i === idx ? { ...it, mlSize: e.target.value } : it
-                        )
-                      )
-                    }
-                    placeholder="50ml"
-                    className="rounded border border-black/15 bg-white px-2 py-1.5"
-                  />
-                  {showPrices ? (
-                    <input
-                      required
-                      type="number"
-                      value={v.price}
-                      onChange={(e) =>
-                        setPVariants((prev) =>
-                          prev.map((it, i) =>
-                            i === idx ? { ...it, price: e.target.value } : it
-                          )
-                        )
-                      }
-                      placeholder="Price ₹"
-                      className="rounded border border-black/15 bg-white px-2 py-1.5"
-                    />
-                  ) : (
-                    <span className="flex items-center justify-center text-[10px] text-neutral-500">
-                      Hidden
-                    </span>
-                  )}
-                  <input
-                    required
-                    value={v.sku}
-                    onChange={(e) =>
-                      setPVariants((prev) =>
-                        prev.map((it, i) =>
-                          i === idx ? { ...it, sku: e.target.value } : it
-                        )
-                      )
-                    }
-                    placeholder="SKU"
-                    className="rounded border border-black/15 bg-white px-2 py-1.5"
-                  />
-                  {!editingProduct ? (
-                    <input
-                      required
-                      type="number"
-                      value={v.stock}
-                      onChange={(e) =>
-                        setPVariants((prev) =>
-                          prev.map((it, i) =>
-                            i === idx ? { ...it, stock: e.target.value } : it
-                          )
-                        )
-                      }
-                      placeholder="Stock"
-                      className="rounded border border-black/15 bg-white px-2 py-1.5"
-                    />
-                  ) : (
-                    <span className="flex items-center justify-center text-[10px] text-neutral-500">
-                      Stock: {v.stock}
-                    </span>
-                  )}
-                </div>
-              ))}
-              {!editingProduct && (
+              <div className="flex items-center gap-2">
+                {!editingProduct && (
+                  <div className="flex rounded-lg border border-black/15 bg-neutral-100 p-0.5 text-[10px] font-bold uppercase">
+                    <button
+                      type="button"
+                      onClick={() => setModalMode("SINGLE")}
+                      className={`rounded-md px-2.5 py-1 ${
+                        modalMode === "SINGLE"
+                          ? "bg-[#0F172A] text-white"
+                          : "text-neutral-600"
+                      }`}
+                    >
+                      Single Product
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalMode("BULK")}
+                      className={`rounded-md px-2.5 py-1 ${
+                        modalMode === "BULK"
+                          ? "bg-[#0F172A] text-white"
+                          : "text-neutral-600"
+                      }`}
+                    >
+                      Bulk Add
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={() =>
-                    setPVariants((prev) => [
-                      ...prev,
-                      {
-                        mlSize: "100ml",
-                        price: "3999",
-                        stock: "10",
-                        sku: `AMN-${Date.now().toString().slice(-4)}-${prev.length + 1}`,
-                      },
-                    ])
-                  }
-                  className="text-[11px] font-bold text-[#0A0A0B] underline"
+                  onClick={() => setProdModalOpen(false)}
+                  aria-label="Close modal"
+                  className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100 hover:text-black"
                 >
-                  + Add another ML variant
+                  <X className="h-4 w-4" />
                 </button>
-              )}
+              </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full rounded-lg bg-[#0A0A0B] py-3 font-bold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-50"
-            >
-              {saving
-                ? "Saving..."
-                : editingProduct
-                ? "Save Changes"
-                : "Create Fragrance"}
-            </button>
-          </form>
+            {modalMode === "SINGLE" || editingProduct ? (
+              <form onSubmit={handleSaveProduct} className="mt-4 space-y-3.5">
+                {/* Compressed WebP Image Upload */}
+                <div className="flex items-center gap-3 rounded-xl border border-slate-900/10 bg-slate-50/70 p-3">
+                  <img
+                    src={pImageUrl || "/images/prod-oud-elixir.webp"}
+                    alt="Product preview"
+                    className="h-16 w-16 shrink-0 rounded-lg border border-black/10 bg-white object-cover"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95">
+                      <Upload className="h-3.5 w-3.5 text-[#E7CF9B]" />
+                      {uploadingSingleImg
+                        ? "Compressing & Uploading..."
+                        : "Upload Photo (Auto WebP)"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingSingleImg}
+                        onChange={(e) => {
+                          void handleSinglePhotoUpload(e.target.files?.[0]);
+                          e.target.value = "";
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={pImageUrl}
+                      onChange={(e) => setPImageUrl(e.target.value)}
+                      placeholder="Image URL or /images/prod-oud-elixir.webp"
+                      className="w-full rounded border border-black/15 bg-white px-2.5 py-1 text-[11px]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-semibold">Product Name</label>
+                  <input
+                    required
+                    value={pName}
+                    onChange={(e) => setPName(e.target.value)}
+                    placeholder="e.g. Shahi Kashmiri Saffron"
+                    className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold">Brand</label>
+                    <input
+                      required
+                      value={pBrand}
+                      onChange={(e) => setPBrand(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold">Category</label>
+                    <select
+                      value={pCategory}
+                      onChange={(e) => setPCategory(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-xs"
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {editingProduct && (
+                  <label className="flex items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={pActive}
+                      onChange={(e) => setPActive(e.target.checked)}
+                    />
+                    Visible on POS &amp; Storefront
+                  </label>
+                )}
+
+                <div className="space-y-2 border-t border-black/10 pt-3">
+                  <p className="font-bold uppercase tracking-wider text-neutral-600">
+                    ML Variants
+                  </p>
+                  {pVariants.map((v, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-4 gap-2 rounded-lg border border-black/10 bg-neutral-50 p-2"
+                    >
+                      <input
+                        required
+                        value={v.mlSize}
+                        onChange={(e) =>
+                          setPVariants((prev) =>
+                            prev.map((it, i) =>
+                              i === idx ? { ...it, mlSize: e.target.value } : it
+                            )
+                          )
+                        }
+                        placeholder="50ml"
+                        className="rounded border border-black/15 bg-white px-2 py-1.5"
+                      />
+                      {showPrices ? (
+                        <input
+                          required
+                          type="number"
+                          value={v.price}
+                          onChange={(e) =>
+                            setPVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, price: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Price ₹"
+                          className="rounded border border-black/15 bg-white px-2 py-1.5"
+                        />
+                      ) : (
+                        <span className="flex items-center justify-center text-[10px] text-neutral-500">
+                          Hidden
+                        </span>
+                      )}
+                      <input
+                        required
+                        value={v.sku}
+                        onChange={(e) =>
+                          setPVariants((prev) =>
+                            prev.map((it, i) =>
+                              i === idx ? { ...it, sku: e.target.value } : it
+                            )
+                          )
+                        }
+                        placeholder="SKU"
+                        className="rounded border border-black/15 bg-white px-2 py-1.5"
+                      />
+                      {!editingProduct ? (
+                        <input
+                          required
+                          type="number"
+                          value={v.stock}
+                          onChange={(e) =>
+                            setPVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, stock: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Stock"
+                          className="rounded border border-black/15 bg-white px-2 py-1.5"
+                        />
+                      ) : (
+                        <span className="flex items-center justify-center text-[10px] text-neutral-500">
+                          Stock: {v.stock}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                  {!editingProduct && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPVariants((prev) => [
+                          ...prev,
+                          {
+                            mlSize: "100ml",
+                            price: "3999",
+                            stock: "10",
+                            sku: `AMN-${Date.now().toString().slice(-4)}-${prev.length + 1}`,
+                          },
+                        ])
+                      }
+                      className="text-[11px] font-bold text-[#0A0A0B] underline"
+                    >
+                      + Add another ML variant
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving || uploadingSingleImg}
+                  className="w-full rounded-lg bg-[#0F172A] py-3 font-bold uppercase tracking-wider text-white hover:opacity-95 disabled:opacity-50"
+                >
+                  {saving
+                    ? "Saving..."
+                    : editingProduct
+                    ? "Save Changes"
+                    : "Create Fragrance"}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleSaveBulkProducts} className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium text-neutral-600">
+                    Add multiple fragrances in one batch ({bulkRows.length} rows)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBulkRows((prev) => [...prev, makeBulkRow(prev.length)])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-black/15 bg-white px-3 py-1.5 text-[11px] font-bold text-[#0F172A] hover:border-[#0F172A]"
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" /> Add Row
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+                  {bulkRows.map((row, idx) => (
+                    <div
+                      key={row.key}
+                      className="rounded-xl border border-slate-900/10 bg-slate-50/70 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <img
+                            src={row.imageUrl || "/images/prod-oud-elixir.webp"}
+                            alt={`Row ${idx + 1}`}
+                            className="h-11 w-11 shrink-0 rounded-lg border border-black/10 bg-white object-cover"
+                          />
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:border-[#0F172A]">
+                            <ImagePlus className="h-3 w-3" />
+                            {row.uploading ? "Uploading..." : "Upload Photo"}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={row.uploading}
+                              onChange={(e) => {
+                                void handleBulkPhotoUpload(row.key, e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          <span className="text-[10px] font-bold text-neutral-400">
+                            #{idx + 1}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBulkRows((prev) => [
+                                ...prev,
+                                {
+                                  ...row,
+                                  key: `row-${Date.now()}-${prev.length}`,
+                                  sku: `${row.sku}-C${prev.length + 1}`,
+                                },
+                              ])
+                            }
+                            title="Duplicate row"
+                            className="rounded p-1 text-neutral-600 hover:bg-white hover:text-black"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          {bulkRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBulkRows((prev) =>
+                                  prev.filter((it) => it.key !== row.key)
+                                )
+                              }
+                              title="Remove row"
+                              className="rounded p-1 text-red-500 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <input
+                          required
+                          value={row.name}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, name: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="Fragrance Name *"
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          value={row.brand}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, brand: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="Brand"
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <select
+                          value={row.category}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, category: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          {CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <input
+                          required
+                          value={row.mlSize}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, mlSize: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="Size (50ml)"
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          required
+                          type="number"
+                          value={row.price}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, price: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="Price ₹"
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          required
+                          type="number"
+                          value={row.stock}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, stock: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="Stock"
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          required
+                          value={row.sku}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, sku: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="SKU *"
+                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving || bulkRows.some((r) => r.uploading)}
+                  className="w-full rounded-lg bg-linear-to-r from-[#0F172A] to-[#2C122B] py-3 font-bold uppercase tracking-wider text-white hover:opacity-95 disabled:opacity-50"
+                >
+                  {saving
+                    ? "Saving Batch to Supabase..."
+                    : `Save All ${bulkRows.filter((r) => r.name.trim()).length || bulkRows.length} Products`}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       )}
     </div>

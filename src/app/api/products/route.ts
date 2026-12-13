@@ -3,10 +3,9 @@ import { requireActiveStaff } from "@/lib/server/auth";
 import {
   checkStaffPermission,
   getPermissionsForStaffRole,
-  logAudit,
   paiseToRupees,
-  rupeesToPaise,
 } from "@/lib/server/permissions";
+import { createProductRecord, CreateProductInput } from "@/lib/server/products";
 import { getSupabaseAdmin } from "@/lib/server/supabase";
 
 export const dynamic = "force-dynamic";
@@ -94,116 +93,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json()) as {
-    name?: string;
-    brand?: string;
-    category?: string;
-    scentFamily?: string;
-    concentration?: string;
-    description?: string;
-    images?: string[];
-    isActive?: boolean;
-    variants?: Array<{
-      mlSize: string;
-      price: number;
-      mrp?: number | null;
-      stock: number;
-      sku: string;
-      lowStockThreshold?: number;
-    }>;
-  };
-
-  if (!body.name?.trim() || !body.variants || body.variants.length === 0) {
-    return NextResponse.json(
-      { message: "Product name and at least one ML variant are required" },
-      { status: 400 }
-    );
-  }
-
-  const slugBase = body.name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  const slug = `${slugBase}-${Date.now().toString().slice(-4)}`;
-
+  const body = (await req.json()) as CreateProductInput;
   const sb = getSupabaseAdmin();
-  const { data: prod, error: prodErr } = await sb
-    .from("Product")
-    .insert({
-      slug,
-      name: body.name.trim(),
-      brand: body.brand?.trim() || "AMIN Signature",
-      category: body.category?.trim() || "Oud",
-      tags: [body.category?.trim() || "Oud"],
-      scentFamily: body.scentFamily?.trim() || "Oud & Woody",
-      concentration: body.concentration?.trim() || "Extrait de Parfum",
-      description:
-        body.description?.trim() ||
-        "Artisanal AMIN Perfumes fine fragrance crafted in small batches.",
-      images:
-        body.images && body.images.length > 0
-          ? body.images
-          : ["/images/prod-oud-elixir.webp"],
-      isActive: body.isActive ?? true,
-      isFeatured: false,
-      isNewArrival: true,
-    })
-    .select("*")
-    .single();
-
-  if (prodErr || !prod) {
-    return NextResponse.json(
-      { message: prodErr?.message || "Failed to create product" },
-      { status: 400 }
-    );
+  const created = await createProductRecord(sb, auth.sub, body);
+  if (!created.ok) {
+    return NextResponse.json({ message: created.error }, { status: 400 });
   }
-
-  for (const v of body.variants) {
-    const { data: vRow, error: vErr } = await sb
-      .from("Variant")
-      .insert({
-        productId: prod.id,
-        mlSize: v.mlSize.trim(),
-        pricePaise: rupeesToPaise(Math.max(0, Number(v.price || 0))),
-        mrpPaise: v.mrp ? rupeesToPaise(Math.max(0, Number(v.mrp))) : null,
-        stock: Math.max(0, Math.floor(Number(v.stock || 0))),
-        sku: v.sku.trim().toUpperCase(),
-        lowStockThreshold: Math.max(1, Math.floor(Number(v.lowStockThreshold || 6))),
-      })
-      .select("*")
-      .single();
-
-    if (vErr || !vRow) {
-      await sb.from("Product").delete().eq("id", prod.id);
-      return NextResponse.json(
-        { message: vErr?.message || `Duplicate or invalid SKU: ${v.sku}` },
-        { status: 400 }
-      );
-    }
-
-    if (vRow.stock > 0) {
-      await sb.from("StockLedger").insert({
-        variantId: vRow.id,
-        change: vRow.stock,
-        balanceAfter: vRow.stock,
-        reason: "MANUAL_ADJUST",
-        refId: `CRM-PROD-${Date.now().toString().slice(-4)}`,
-        userId: auth.sub,
-        note: "Initial product stock created from CRM",
-      });
-    }
-  }
-
-  await logAudit(auth.sub, "CREATE_PRODUCT", "Product", prod.id, {
-    name: prod.name,
-  });
-
-  const { data: full } = await sb
-    .from("Product")
-    .select("*, variants:Variant(*)")
-    .eq("id", prod.id)
-    .single();
-
-  return NextResponse.json(full, { status: 201 });
+  return NextResponse.json(created.product, { status: 201 });
 }

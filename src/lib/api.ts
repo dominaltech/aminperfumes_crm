@@ -3,6 +3,14 @@ export const API_BASE = "/api";
 const ACCESS_KEY = "amin_crm_access_token";
 const REFRESH_KEY = "amin_crm_refresh_token";
 
+export class CrmApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export function getCrmTokens() {
   if (typeof window === "undefined") {
     return { accessToken: null, refreshToken: null };
@@ -52,8 +60,10 @@ export async function crmFetch<T>(
   retry = true
 ): Promise<T> {
   const { accessToken } = getCrmTokens();
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string> | undefined),
   };
   if (accessToken) {
@@ -77,9 +87,8 @@ export async function crmFetch<T>(
     const message = Array.isArray(errBody?.message)
       ? errBody.message.join(", ")
       : errBody?.message || `Request failed (${res.status})`;
-    throw new Error(message);
+    throw new CrmApiError(message, res.status);
   }
 
   return res.json() as Promise<T>;
 }
-
