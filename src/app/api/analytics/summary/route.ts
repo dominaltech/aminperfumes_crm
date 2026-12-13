@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthStaff } from "@/lib/server/auth";
+import { requireActiveStaff } from "@/lib/server/auth";
 import { checkStaffPermission, paiseToRupees } from "@/lib/server/permissions";
 import { getSupabaseAdmin } from "@/lib/server/supabase";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const auth = getAuthStaff(req);
+  const auth = await requireActiveStaff(req);
   if (!auth) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -24,10 +24,7 @@ export async function GET(req: NextRequest) {
 
   const sb = getSupabaseAdmin();
   const [ordersRes, billsRes] = await Promise.all([
-    sb
-      .from("Order")
-      .select("totalPaise")
-      .neq("orderStatus", "CANCELLED"),
+    sb.from("Order").select("totalPaise").neq("orderStatus", "CANCELLED"),
     sb.from("Bill").select("totalPaise").eq("isCancelled", false),
   ]);
 
@@ -48,4 +45,3 @@ export async function GET(req: NextRequest) {
     combinedTotal: canSeeSales ? paiseToRupees(onlinePaise + offlinePaise) : null,
   });
 }
-

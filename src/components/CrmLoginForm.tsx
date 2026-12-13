@@ -30,107 +30,127 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0A0A0B] px-4 py-12 text-white">
-      <div className="w-full max-w-md rounded-2xl border border-[#C5A059]/30 bg-[#161619] p-7 shadow-2xl">
-        <div className="text-center">
-          <h1 className="font-serif text-4xl font-semibold tracking-[0.28em]">
+    <div className="crm-grid-bg flex min-h-screen items-center justify-center px-4 py-10 text-[#0A0A0B]">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-black/15 bg-white shadow-[0_20px_60px_rgba(0,0,0,0.08)]">
+        {/* Subtle Dark Fragrance Header */}
+        <div className="crm-hero-strip px-6 py-7 text-center text-white">
+          <p className="font-serif text-4xl font-semibold tracking-[0.28em]">
             AMIN
-          </h1>
-          <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.3em] text-[#D4AF37]">
-            Boutique Billing CRM • PWA
+          </p>
+          <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.32em] text-[#D4AF37]">
+            Boutique Billing CRM &bull; PWA
+          </p>
+          <p className="mt-2 text-[11px] text-neutral-300">
+            {roleTab === "ADMIN"
+              ? "Full Executive Controls, Analytics & Boutique Settings"
+              : "Role-Scoped Counter POS & Inventory Operations"}
           </p>
         </div>
 
-        {/* Dual Login Tabs */}
-        <div className="mt-6 grid grid-cols-2 gap-2 rounded-xl bg-[#0A0A0B] p-1.5 text-xs font-bold uppercase">
-          <button
-            type="button"
-            onClick={() => {
-              setRoleTab("ADMIN");
-              setError(null);
-            }}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 ${
-              roleTab === "ADMIN"
-                ? "bg-[#D4AF37] text-[#0A0A0B]"
-                : "text-neutral-400 hover:text-white"
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4" /> Admin
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRoleTab("MANAGER");
-              setError(null);
-            }}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 ${
-              roleTab === "MANAGER"
-                ? "bg-[#D4AF37] text-[#0A0A0B]"
-                : "text-neutral-400 hover:text-white"
-            }`}
-          >
-            <UserCog className="h-4 w-4" /> Manager
-          </button>
+        <div className="p-6 sm:p-7">
+          {/* Dual Login Role Selector */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-black/10 bg-neutral-100 p-1 text-xs font-bold uppercase">
+            <button
+              type="button"
+              onClick={() => {
+                setRoleTab("ADMIN");
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 transition-colors ${
+                roleTab === "ADMIN"
+                  ? "bg-[#0A0A0B] text-white shadow-xs"
+                  : "text-neutral-600 hover:text-black"
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" /> Admin Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRoleTab("MANAGER");
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 transition-colors ${
+                roleTab === "MANAGER"
+                  ? "bg-[#0A0A0B] text-white shadow-xs"
+                  : "text-neutral-600 hover:text-black"
+              }`}
+            >
+              <UserCog className="h-4 w-4" /> Manager Login
+            </button>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+            <div>
+              <label
+                htmlFor="crm-identifier"
+                className="block text-[11px] font-bold uppercase tracking-wider text-neutral-700"
+              >
+                {roleTab === "ADMIN"
+                  ? "Admin Username or Mobile Number"
+                  : "Manager Mobile Number or Username"}
+              </label>
+              <div className="relative mt-1.5">
+                <User className="absolute left-3.5 top-3 h-4 w-4 text-neutral-500" />
+                <input
+                  id="crm-identifier"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  placeholder={
+                    roleTab === "ADMIN"
+                      ? "admin.amin or 9820155410"
+                      : "Mobile number or manager.amin"
+                  }
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  className="w-full rounded-lg border border-black/15 bg-white py-2.5 pl-10 pr-3 text-sm text-[#0A0A0B] outline-none focus:border-[#0A0A0B]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="crm-password"
+                className="block text-[11px] font-bold uppercase tracking-wider text-neutral-700"
+              >
+                Password
+              </label>
+              <div className="relative mt-1.5">
+                <KeyRound className="absolute left-3.5 top-3 h-4 w-4 text-neutral-500" />
+                <input
+                  id="crm-password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  placeholder="Enter password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded-lg border border-black/15 bg-white py-2.5 pl-10 pr-3 text-sm text-[#0A0A0B] outline-none focus:border-[#0A0A0B]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0A0A0B] py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white transition-colors hover:bg-neutral-800 disabled:opacity-60"
+            >
+              <Lock className="h-4 w-4" />
+              {submitting ? "Signing In..." : `Open CRM as ${roleTab}`}
+            </button>
+          </form>
         </div>
-
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-neutral-300">
-              {roleTab === "ADMIN"
-                ? "Admin Username or Mobile"
-                : "Manager Mobile or Username"}
-            </label>
-            <div className="relative mt-1.5">
-              <User className="absolute left-3 top-3 h-4 w-4 text-[#D4AF37]" />
-              <input
-                type="text"
-                required
-                placeholder={
-                  roleTab === "ADMIN"
-                    ? "admin.amin or 9820155410"
-                    : "Mobile number or manager.amin"
-                }
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full rounded border border-white/15 bg-[#0A0A0B] py-2.5 pl-10 pr-3 text-sm text-white outline-none focus:border-[#D4AF37]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-neutral-300">
-              Password
-            </label>
-            <div className="relative mt-1.5">
-              <KeyRound className="absolute left-3 top-3 h-4 w-4 text-[#D4AF37]" />
-              <input
-                type="password"
-                required
-                placeholder="Enter password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded border border-white/15 bg-[#0A0A0B] py-2.5 pl-10 pr-3 text-sm text-white outline-none focus:border-[#D4AF37]"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded bg-[#D4AF37] py-3.5 text-xs font-bold uppercase tracking-[0.2em] text-[#0A0A0B] hover:bg-[#C5A059] disabled:opacity-60"
-          >
-            <Lock className="h-4 w-4" />
-            {submitting ? "Signing In..." : `Open CRM as ${roleTab}`}
-          </button>
-        </form>
       </div>
     </div>
   );
 }
-

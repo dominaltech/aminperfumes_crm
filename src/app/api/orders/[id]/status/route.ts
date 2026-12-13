@@ -1,13 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthStaff } from "@/lib/server/auth";
+import { requireActiveStaff } from "@/lib/server/auth";
 import { checkStaffPermission, logAudit } from "@/lib/server/permissions";
 import { getSupabaseAdmin } from "@/lib/server/supabase";
+
+const VALID_STATUSES = [
+  "PLACED",
+  "CONFIRMED",
+  "PACKED",
+  "SHIPPED",
+  "DELIVERED",
+  "CANCELLED",
+];
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = getAuthStaff(req);
+  const auth = await requireActiveStaff(req);
   if (!auth) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -18,8 +27,8 @@ export async function PATCH(
 
   const { id } = await context.params;
   const { status } = (await req.json()) as { status?: string };
-  if (!status) {
-    return NextResponse.json({ message: "Status required" }, { status: 400 });
+  if (!status || !VALID_STATUSES.includes(status)) {
+    return NextResponse.json({ message: "Valid order status required" }, { status: 400 });
   }
 
   const sb = getSupabaseAdmin();
@@ -36,4 +45,3 @@ export async function PATCH(
   await logAudit(auth.sub, "UPDATE_ORDER_STATUS", "Order", id, { status });
   return NextResponse.json({ ok: true });
 }
-

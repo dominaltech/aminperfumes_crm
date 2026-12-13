@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthStaff } from "@/lib/server/auth";
+import { requireActiveStaff } from "@/lib/server/auth";
 import { checkStaffPermission, paiseToRupees } from "@/lib/server/permissions";
 import { getSupabaseAdmin } from "@/lib/server/supabase";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const auth = getAuthStaff(req);
+  const auth = await requireActiveStaff(req);
   if (!auth) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
       const addr = (o.shippingAddress ?? {}) as Record<string, unknown>;
       const items = (o.items ?? []) as Array<Record<string, unknown>>;
       const itemsSummary = items
-        .map((it) => `${it.productName} (${it.mlSize}) ×${it.qty}`)
+        .map((it) => `${it.productName} (${it.mlSize}) x${it.qty}`)
         .join(", ");
       const addressText = [addr.line1, addr.city, addr.state, addr.pincode]
         .filter(Boolean)
@@ -57,4 +57,3 @@ export async function GET(req: NextRequest) {
     })
   );
 }
-

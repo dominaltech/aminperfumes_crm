@@ -27,6 +27,8 @@ import {
   ProductVariant,
   ShopSettings,
   StaffRole,
+  StockLedgerRecord,
+  StockReason,
 } from "@/lib/types";
 
 const OFFLINE_QUEUE_KEY = "amin_crm_pwa_offline_bills";
@@ -50,6 +52,11 @@ interface AnalyticsSnapshot {
   combinedTotal: number | null;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 interface CrmStateContextValue {
   ready: boolean;
   loading: boolean;
@@ -65,7 +72,15 @@ interface CrmStateContextValue {
   customers: CustomerRecord[];
   bills: OfflineBillRecord[];
   onlineOrders: OnlineOrderRecord[];
+  stockLedger: StockLedgerRecord[];
   analytics: AnalyticsSnapshot | null;
+
+  // PWA state
+  canPromptNativeInstall: boolean;
+  isStandalone: boolean;
+  installModalOpen: boolean;
+  setInstallModalOpen: (v: boolean) => void;
+  triggerNativeInstall: () => Promise<void>;
 
   offlineQueueMode: boolean;
   setOfflineQueueMode: (v: boolean) => void;
@@ -79,6 +94,8 @@ interface CrmStateContextValue {
   matchedCustomer: CustomerRecord | null;
   updateCustomerPhone: (phone: string) => void;
   setCustomerName: (name: string) => void;
+  billNote: string;
+  setBillNote: (note: string) => void;
   cart: BillCartItem[];
   cartSubtotal: number;
   cartTotal: number;
@@ -103,9 +120,67 @@ interface CrmStateContextValue {
   refreshAll: () => Promise<void>;
   saveAndCreateBill: () => Promise<OfflineBillRecord>;
   syncOfflineBills: () => Promise<void>;
+  discardQueuedBill: (billId: string) => void;
   cancelBill: (billId: string) => Promise<void>;
-  adjustStock: (variantId: string, delta: number) => Promise<void>;
+  adjustStock: (
+    variantId: string,
+    delta: number,
+    reason?: "MANUAL_ADJUST" | "CANCEL_RETURN",
+    note?: string
+  ) => Promise<void>;
   updateOrderStatus: (orderId: string, status: string) => Promise<void>;
+
+  createCustomer: (payload: {
+    name: string;
+    phone: string;
+    email?: string;
+    notes?: string;
+  }) => Promise<CustomerRecord>;
+  updateCustomer: (
+    id: string,
+    payload: {
+      name?: string;
+      phone?: string;
+      email?: string | null;
+      notes?: string | null;
+    }
+  ) => Promise<void>;
+  deleteCustomer: (id: string) => Promise<void>;
+
+  createProduct: (payload: {
+    name: string;
+    brand: string;
+    category: string;
+    scentFamily?: string;
+    concentration?: string;
+    description?: string;
+    images?: string[];
+    variants: Array<{
+      mlSize: string;
+      price: number;
+      stock: number;
+      sku: string;
+      lowStockThreshold?: number;
+    }>;
+  }) => Promise<void>;
+  updateProduct: (
+    id: string,
+    payload: {
+      name?: string;
+      brand?: string;
+      category?: string;
+      isActive?: boolean;
+      variants?: Array<{
+        id?: string;
+        mlSize: string;
+        price?: number | null;
+        sku: string;
+        lowStockThreshold?: number;
+      }>;
+    }
+  ) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  updateSettings: (next: Partial<ShopSettings>) => Promise<void>;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -132,7 +207,13 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [bills, setBills] = useState<OfflineBillRecord[]>([]);
   const [onlineOrders, setOnlineOrders] = useState<OnlineOrderRecord[]>([]);
+  const [stockLedger, setStockLedger] = useState<StockLedgerRecord[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSnapshot | null>(null);
+
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
 
   const [offlineQueueMode, setOfflineQueueMode] = useState(false);
   const [paperWidth, setPaperWidth] = useState<"58mm" | "80mm">("80mm");
@@ -140,6 +221,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
 
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [billNote, setBillNote] = useState("");
   const [matchedCustomer, setMatchedCustomer] = useState<CustomerRecord | null>(
     null
   );
@@ -163,12 +245,45 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     }, 3200);
   }, []);
 
-  // Register PWA Service Worker
+  // Register PWA Service Worker + listen for install prompt
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+    if (typeof window === "undefined") return;
+    if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
-  }, []);
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as { standalone?: boolean }).standalone === true;
+    setIsStandalone(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsStandalone(true);
+      setInstallPrompt(null);
+      showToast("AMIN CRM installed as app!");
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, [showToast]);
+
+  const triggerNativeInstall = async () => {
+    if (!installPrompt) {
+      setInstallModalOpen(true);
+      return;
+    }
+    await installPrompt.prompt();
+    const res = await installPrompt.userChoice;
+    if (res.outcome === "accepted") {
+      setInstallPrompt(null);
+    }
+  };
 
   const readQueuedBills = (): OfflineBillRecord[] => {
     if (typeof window === "undefined") return [];
@@ -203,16 +318,25 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           }
         };
 
+        const includeInactive = admin || perms.canManageProducts;
         const [
           settingsRes,
           productsRes,
           customersRes,
           billsRes,
           ordersRes,
+          ledgerRes,
           analyticsRes,
         ] = await Promise.all([
           safe(true, () => crmFetch<ShopSettings>("/settings"), DEFAULT_SETTINGS),
-          safe(true, () => crmFetch<Product[]>("/products"), []),
+          safe(
+            true,
+            () =>
+              crmFetch<Product[]>(
+                `/products${includeInactive ? "?includeInactive=true" : ""}`
+              ),
+            []
+          ),
           safe(
             admin || perms.canViewCustomers,
             () => crmFetch<CustomerRecord[]>("/customers"),
@@ -226,6 +350,11 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           safe(
             admin || perms.canManageOrders,
             () => crmFetch<OnlineOrderRecord[]>("/orders"),
+            []
+          ),
+          safe(
+            admin || perms.canManageStock,
+            () => crmFetch<StockLedgerRecord[]>("/stock/ledger"),
             []
           ),
           safe(
@@ -244,6 +373,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         const queued = readQueuedBills();
         setBills([...queued, ...billsRes]);
         setOnlineOrders(ordersRes);
+        setStockLedger(ledgerRes);
         setAnalytics(analyticsRes);
       } finally {
         setLoading(false);
@@ -325,6 +455,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     setBills([]);
     setOnlineOrders([]);
     setCustomers([]);
+    setStockLedger([]);
     setCart([]);
     showToast("Signed out.");
   };
@@ -446,13 +577,23 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     setDiscountState(0);
     setCustomerPhone("");
     setCustomerName("");
+    setBillNote("");
     setMatchedCustomer(null);
   };
 
   const saveAndCreateBill = async (): Promise<OfflineBillRecord> => {
     const idempotencyKey = makeUuid();
     const custName = customerName.trim() || "Walk-in Guest";
-    const custPhone = customerPhone.trim() || "Walk-in";
+    const rawPhone = customerPhone.trim();
+    const digits = rawPhone.replace(/\D/g, "");
+    if (rawPhone && rawPhone.toLowerCase() !== "walk-in" && digits.length !== 10) {
+      throw new Error("Enter a valid 10-digit mobile number or leave blank for Walk-in.");
+    }
+    const custPhone = digits.length === 10 ? digits : "Walk-in";
+
+    if (paymentMode === "SPLIT" && showPrices && Math.abs(splitCash + splitUpi - cartTotal) > 1) {
+      throw new Error("Split Cash + UPI amounts must equal Grand Total.");
+    }
 
     if (!offlineQueueMode) {
       try {
@@ -466,6 +607,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             paymentMode,
             cashAmount: paymentMode === "SPLIT" ? splitCash : undefined,
             upiAmount: paymentMode === "SPLIT" ? splitUpi : undefined,
+            note: billNote.trim() || undefined,
             items: cart.map((c) => ({ variantId: c.variantId, qty: c.qty })),
           }),
         });
@@ -493,6 +635,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       paymentMode,
       cashAmount: paymentMode === "SPLIT" ? splitCash : null,
       upiAmount: paymentMode === "SPLIT" ? splitUpi : null,
+      note: billNote.trim() || null,
       createdBy: staffUser?.name ?? "Staff",
       createdById: staffUser?.id ?? "",
       status: "ACTIVE",
@@ -504,7 +647,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     writeQueuedBills([queued, ...existingQueue]);
     setBills((prev) => [queued, ...prev]);
     clearBillDraft();
-    showToast(`Queued offline (${queued.billNo}). Tap SYNC when online.`);
+    showToast(`Queued offline (${queued.billNo}). Tap Sync when online.`);
     return queued;
   };
 
@@ -525,14 +668,18 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             paymentMode: bill.paymentMode,
             cashAmount: bill.cashAmount ?? undefined,
             upiAmount: bill.upiAmount ?? undefined,
+            note: bill.note ?? undefined,
             items: bill.items.map((it) => ({
               variantId: it.variantId,
               qty: it.qty,
             })),
           }),
         });
-      } catch {
-        remaining.push(bill);
+      } catch (err) {
+        remaining.push({
+          ...bill,
+          syncError: err instanceof Error ? err.message : "Sync failed",
+        });
       }
     }
 
@@ -541,8 +688,15 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast(
       remaining.length === 0
         ? "All queued bills synced to Supabase!"
-        : `${remaining.length} bill(s) still pending.`
+        : `${remaining.length} bill(s) could not sync — see details on Bills tab.`
     );
+  };
+
+  const discardQueuedBill = (billId: string) => {
+    const remaining = readQueuedBills().filter((b) => b.id !== billId);
+    writeQueuedBills(remaining);
+    setBills((prev) => prev.filter((b) => b.id !== billId));
+    showToast("Offline queued bill discarded.");
   };
 
   const cancelBill = async (billId: string) => {
@@ -551,13 +705,18 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast("Bill cancelled & stock restored.");
   };
 
-  const adjustStock = async (variantId: string, delta: number) => {
+  const adjustStock = async (
+    variantId: string,
+    delta: number,
+    reason: "MANUAL_ADJUST" | "CANCEL_RETURN" = "MANUAL_ADJUST",
+    note?: string
+  ) => {
     await crmFetch("/stock/adjust", {
       method: "POST",
-      body: JSON.stringify({ variantId, delta }),
+      body: JSON.stringify({ variantId, delta, reason, note }),
     });
     await refreshAll();
-    showToast("Stock updated in Supabase.");
+    showToast("Stock & ledger updated in Supabase.");
   };
 
   const updateOrderStatus = async (orderId: string, status: string) => {
@@ -567,6 +726,83 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     });
     await refreshAll();
     showToast(`Order updated to ${status}.`);
+  };
+
+  const createCustomer = async (payload: {
+    name: string;
+    phone: string;
+    email?: string;
+    notes?: string;
+  }) => {
+    const created = await crmFetch<CustomerRecord>("/customers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    await refreshAll();
+    showToast(`Customer "${created.name}" added.`);
+    return created;
+  };
+
+  const updateCustomer = async (
+    id: string,
+    payload: {
+      name?: string;
+      phone?: string;
+      email?: string | null;
+      notes?: string | null;
+    }
+  ) => {
+    await crmFetch(`/customers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    await refreshAll();
+    showToast("Customer profile updated.");
+  };
+
+  const deleteCustomer = async (id: string) => {
+    await crmFetch(`/customers/${id}`, { method: "DELETE" });
+    await refreshAll();
+    showToast("Customer deleted.");
+  };
+
+  const createProduct: CrmStateContextValue["createProduct"] = async (payload) => {
+    await crmFetch("/products", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    await refreshAll();
+    showToast(`Product "${payload.name}" added.`);
+  };
+
+  const updateProduct: CrmStateContextValue["updateProduct"] = async (
+    id,
+    payload
+  ) => {
+    await crmFetch(`/products/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    await refreshAll();
+    showToast("Product updated.");
+  };
+
+  const deleteProduct = async (id: string) => {
+    await crmFetch(`/products/${id}`, { method: "DELETE" });
+    await refreshAll();
+    showToast("Product removed.");
+  };
+
+  const updateSettings = async (next: Partial<ShopSettings>) => {
+    const updated = await crmFetch<ShopSettings>("/settings", {
+      method: "PATCH",
+      body: JSON.stringify(next),
+    });
+    setSettings(updated);
+    if (!isAdmin && updated.managerPermissions) {
+      setPermissions(updated.managerPermissions);
+    }
+    showToast("Settings saved to Supabase.");
   };
 
   return (
@@ -585,7 +821,13 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         customers,
         bills,
         onlineOrders,
+        stockLedger,
         analytics,
+        canPromptNativeInstall: Boolean(installPrompt),
+        isStandalone,
+        installModalOpen,
+        setInstallModalOpen,
+        triggerNativeInstall,
         offlineQueueMode,
         setOfflineQueueMode,
         paperWidth,
@@ -596,6 +838,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         matchedCustomer,
         updateCustomerPhone,
         setCustomerName,
+        billNote,
+        setBillNote,
         cart,
         cartSubtotal,
         cartTotal,
@@ -615,16 +859,27 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         refreshAll,
         saveAndCreateBill,
         syncOfflineBills,
+        discardQueuedBill,
         cancelBill,
         adjustStock,
         updateOrderStatus,
+        createCustomer,
+        updateCustomer,
+        deleteCustomer,
+        createProduct,
+        updateProduct,
+        deleteProduct,
+        updateSettings,
         toastMessage,
         showToast,
       }}
     >
       {children}
       {toastMessage && (
-        <div className="no-print fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full border border-[#C5A059] bg-[#121212] px-5 py-2.5 text-xs font-medium text-white shadow-xl lg:bottom-6">
+        <div
+          role="status"
+          className="no-print fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full border border-black/15 bg-[#0A0A0B] px-5 py-2.5 text-xs font-medium text-white shadow-xl lg:bottom-6"
+        >
           {toastMessage}
         </div>
       )}

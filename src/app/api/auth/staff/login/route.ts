@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
       expectedRole?: "ADMIN" | "MANAGER";
     };
 
-    if (!identifier?.trim() || !password) {
+    const rawIdent = identifier?.trim() ?? "";
+    if (!rawIdent || !password) {
       return NextResponse.json(
         { message: "Username/phone and password required" },
         { status: 400 }
@@ -23,12 +24,17 @@ export async function POST(req: NextRequest) {
     }
 
     const sb = getSupabaseAdmin();
-    const ident = identifier.trim();
-    const { data: user } = await sb
-      .from("User")
-      .select("*")
-      .or(`username.eq.${ident},phone.eq.${ident}`)
-      .maybeSingle();
+    const cleanDigits = rawIdent.replace(/\D/g, "");
+    const isPhoneLookup = /^\d{10}$/.test(cleanDigits) && !/[a-zA-Z]/.test(rawIdent);
+
+    // Safe parameterized single-field lookup (prevents PostgREST .or() filter injection)
+    const { data: user } = isPhoneLookup
+      ? await sb.from("User").select("*").eq("phone", cleanDigits).maybeSingle()
+      : await sb
+          .from("User")
+          .select("*")
+          .eq("username", rawIdent.toLowerCase())
+          .maybeSingle();
 
     if (!user || !user.isActive) {
       return NextResponse.json({ message: GENERIC_ERROR }, { status: 401 });
@@ -37,7 +43,7 @@ export async function POST(req: NextRequest) {
     if (expectedRole && user.role !== expectedRole) {
       return NextResponse.json(
         {
-          message: `This account is not registered as ${expectedRole}. Please switch login tab.`,
+          message: `This account is registered as ${user.role}. Please switch to the ${user.role} login tab.`,
         },
         { status: 401 }
       );
@@ -47,7 +53,10 @@ export async function POST(req: NextRequest) {
       user.lockedUntil &&
       new Date(user.lockedUntil).getTime() > Date.now()
     ) {
-      return NextResponse.json({ message: GENERIC_ERROR }, { status: 401 });
+      return NextResponse.json(
+        { message: "Account temporarily locked due to repeated failed attempts. Try again in 15 minutes." },
+        { status: 423 }
+      );
     }
 
     const match = await bcrypt.compare(password, user.passwordHash);
@@ -93,4 +102,3 @@ export async function POST(req: NextRequest) {
     );
   }
 }
-

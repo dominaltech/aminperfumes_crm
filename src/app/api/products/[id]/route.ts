@@ -1,0 +1,104 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireActiveStaff } from "@/lib/server/auth";
+import {
+  checkStaffPermission,
+  logAudit,
+  rupeesToPaise,
+} from "@/lib/server/permissions";
+import { getSupabaseAdmin } from "@/lib/server/supabase";
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireActiveStaff(req);
+  if (!auth) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+  const { allowed, permissions } = await checkStaffPermission(
+    auth.role,
+    "canManageProducts"
+  );
+  if (!allowed) {
+    return NextResponse.json({ message: "Restricted" }, { status: 403 });
+  }
+
+  const { id } = await context.params;
+  const body = (await req.json()) as {
+    name?: string;
+    brand?: string;
+    category?: string;
+    isActive?: boolean;
+    variants?: Array<{
+      id?: string;
+      mlSize: string;
+      price?: number | null;
+      sku: string;
+      lowStockThreshold?: number;
+    }>;
+  };
+
+  const sb = getSupabaseAdmin();
+  const patch: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+  if (body.name !== undefined) patch.name = body.name.trim();
+  if (body.brand !== undefined) patch.brand = body.brand.trim();
+  if (body.category !== undefined) patch.category = body.category.trim();
+  if (body.isActive !== undefined) patch.isActive = Boolean(body.isActive);
+
+  const { error } = await sb.from("Product").update(patch).eq("id", id);
+  if (error) {
+    return NextResponse.json({ message: error.message }, { status: 400 });
+  }
+
+  if (body.variants && (auth.role === "ADMIN" || permissions.canViewPrices)) {
+    for (const v of body.variants) {
+      if (v.id) {
+        const vPatch: Record<string, unknown> = {
+          mlSize: v.mlSize.trim(),
+          sku: v.sku.trim().toUpperCase(),
+          updatedAt: new Date().toISOString(),
+        };
+        if (typeof v.price === "number") {
+          vPatch.pricePaise = rupeesToPaise(Math.max(0, v.price));
+        }
+        if (typeof v.lowStockThreshold === "number") {
+          vPatch.lowStockThreshold = Math.max(1, Math.floor(v.lowStockThreshold));
+        }
+        await sb.from("Variant").update(vPatch).eq("id", v.id).eq("productId", id);
+      }
+    }
+  }
+
+  await logAudit(auth.sub, "UPDATE_PRODUCT", "Product", id);
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireActiveStaff(req);
+  if (!auth) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+  if (auth.role !== "ADMIN") {
+    return NextResponse.json(
+      { message: "Only Admin can delete products (Managers can deactivate)" },
+      { status: 403 }
+    );
+  }
+
+  const { id } = await context.params;
+  const sb = getSupabaseAdmin();
+  const { error } = await sb.from("Product").delete().eq("id", id);
+  if (error) {
+    return NextResponse.json(
+      { message: "Product has historical order/bill items; toggle Active off instead." },
+      { status: 409 }
+    );
+  }
+
+  await logAudit(auth.sub, "DELETE_PRODUCT", "Product", id);
+  return NextResponse.json({ ok: true });
+}
+

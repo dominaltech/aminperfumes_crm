@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthStaff } from "@/lib/server/auth";
+import { requireActiveStaff } from "@/lib/server/auth";
 import {
   checkStaffPermission,
   getShopSettingsServer,
@@ -44,6 +44,7 @@ function serializeBill(b: Record<string, unknown>, showPrices: boolean) {
       showPrices && b.upiAmountPaise != null
         ? paiseToRupees(Number(b.upiAmountPaise))
         : null,
+    note: b.note ?? null,
     createdBy: creator?.name ?? "Staff",
     createdById: b.createdById,
     status: b.isCancelled ? "CANCELLED" : "ACTIVE",
@@ -53,7 +54,7 @@ function serializeBill(b: Record<string, unknown>, showPrices: boolean) {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = getAuthStaff(req);
+  const auth = await requireActiveStaff(req);
   if (!auth) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -90,7 +91,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthStaff(req);
+  const auth = await requireActiveStaff(req);
   if (!auth) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -110,28 +111,51 @@ export async function POST(req: NextRequest) {
   }
 
   const body = (await req.json()) as {
-    idempotencyKey: string;
-    customerName: string;
-    customerPhone: string;
+    idempotencyKey?: string;
+    customerName?: string;
+    customerPhone?: string;
     discount?: number;
-    paymentMode: "CASH" | "UPI" | "CARD" | "SPLIT";
+    paymentMode?: "CASH" | "UPI" | "CARD" | "SPLIT";
     cashAmount?: number;
     upiAmount?: number;
-    items: Array<{ variantId: string; qty: number }>;
+    note?: string;
+    items?: Array<{ variantId: string; qty: number }>;
   };
 
-  if (!body.idempotencyKey || !body.items || body.items.length === 0) {
+  if (!body.idempotencyKey?.trim() || !body.items || body.items.length === 0) {
     return NextResponse.json(
-      { message: "idempotencyKey and items are required" },
+      { message: "idempotencyKey and bill items are required" },
       { status: 400 }
     );
   }
 
-  if ((body.discount ?? 0) > 0) {
-    if (
-      auth.role === "MANAGER" &&
-      !settings.managerPermissions.canApplyDiscounts
-    ) {
+  for (const item of body.items) {
+    if (!item.variantId || !Number.isInteger(item.qty) || item.qty <= 0) {
+      return NextResponse.json(
+        { message: "Each bill item requires a valid variant and positive integer qty" },
+        { status: 400 }
+      );
+    }
+  }
+
+  const rawPhone = (body.customerPhone ?? "").trim();
+  const cleanDigits = rawPhone.replace(/\D/g, "");
+  if (rawPhone && rawPhone.toLowerCase() !== "walk-in" && cleanDigits.length !== 10) {
+    return NextResponse.json(
+      { message: "Enter a valid 10-digit mobile number or leave blank for Walk-in" },
+      { status: 400 }
+    );
+  }
+
+  const validModes = ["CASH", "UPI", "CARD", "SPLIT"];
+  const mode = body.paymentMode ?? "UPI";
+  if (!validModes.includes(mode)) {
+    return NextResponse.json({ message: "Invalid payment mode" }, { status: 400 });
+  }
+
+  const discountRupees = Math.max(0, Number(body.discount ?? 0));
+  if (discountRupees > 0) {
+    if (auth.role === "MANAGER" && !settings.managerPermissions.canApplyDiscounts) {
       return NextResponse.json(
         { message: "Discounts are disabled for Managers by Admin Settings." },
         { status: 403 }
@@ -146,20 +170,53 @@ export async function POST(req: NextRequest) {
   }
 
   const sb = getSupabaseAdmin();
+
+  if (mode === "SPLIT") {
+    const cash = Math.max(0, Number(body.cashAmount ?? 0));
+    const upi = Math.max(0, Number(body.upiAmount ?? 0));
+    if (showPrices) {
+      const variantIds = body.items.map((i) => i.variantId);
+      const { data: vRows } = await sb
+        .from("Variant")
+        .select("id, pricePaise")
+        .in("id", variantIds);
+      const priceMap = new Map(
+        (vRows ?? []).map((v) => [v.id, paiseToRupees(Number(v.pricePaise))])
+      );
+      const sub = body.items.reduce(
+        (s, it) => s + (priceMap.get(it.variantId) ?? 0) * it.qty,
+        0
+      );
+      const expectedTotal = Math.max(0, sub - discountRupees);
+      if (Math.abs(cash + upi - expectedTotal) > 1) {
+        return NextResponse.json(
+          {
+            message: `Split Cash (₹${cash}) + UPI (₹${upi}) must equal Grand Total (₹${expectedTotal})`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+  }
+
   const { data: billId, error: rpcErr } = await sb.rpc(
     "create_offline_bill_tx",
     {
-      p_idempotency_key: body.idempotencyKey,
+      p_idempotency_key: body.idempotencyKey.trim(),
       p_user_id: auth.sub,
-      p_customer_name: body.customerName || "Walk-in Guest",
-      p_customer_phone: body.customerPhone || "Walk-in",
+      p_customer_name: body.customerName?.trim() || "Walk-in Guest",
+      p_customer_phone: cleanDigits.length === 10 ? cleanDigits : "Walk-in",
       p_items: body.items,
-      p_discount_paise: rupeesToPaise(body.discount ?? 0),
-      p_payment_mode: body.paymentMode,
+      p_discount_paise: rupeesToPaise(discountRupees),
+      p_payment_mode: mode,
       p_cash_amount_paise:
-        body.cashAmount != null ? rupeesToPaise(body.cashAmount) : null,
+        mode === "SPLIT" && body.cashAmount != null
+          ? rupeesToPaise(Math.max(0, body.cashAmount))
+          : null,
       p_upi_amount_paise:
-        body.upiAmount != null ? rupeesToPaise(body.upiAmount) : null,
+        mode === "SPLIT" && body.upiAmount != null
+          ? rupeesToPaise(Math.max(0, body.upiAmount))
+          : null,
     }
   );
 
@@ -170,6 +227,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (body.note?.trim()) {
+    await sb
+      .from("Bill")
+      .update({ note: body.note.trim() })
+      .eq("id", billId)
+      .then(() => undefined, () => undefined);
+  }
+
   const { data: billRow } = await sb
     .from("Bill")
     .select("*, createdBy:User(name), items:BillItem(*)")
@@ -178,7 +243,7 @@ export async function POST(req: NextRequest) {
 
   await logAudit(auth.sub, "CREATE_BILL", "Bill", String(billId));
   return NextResponse.json(
-    serializeBill((billRow ?? {}) as Record<string, unknown>, showPrices)
+    serializeBill((billRow ?? {}) as Record<string, unknown>, showPrices),
+    { status: 201 }
   );
 }
-

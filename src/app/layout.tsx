@@ -6,7 +6,7 @@ import { CrmShell } from "@/components/CrmShell";
 export const metadata: Metadata = {
   title: "AMIN Perfumes — Billing CRM PWA",
   description:
-    "Installable POS Counter Billing, 58mm/80mm Thermal Receipt Printing & Boutique Operations CRM",
+    "Installable POS Counter Billing, Thermal Receipt Printing & Boutique Operations CRM",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -14,8 +14,12 @@ export const metadata: Metadata = {
     title: "AMIN CRM",
   },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 
@@ -44,7 +48,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-full bg-[#F9F6F0] text-[#121212]">
+      <body className="crm-grid-bg min-h-full bg-white text-[#0A0A0B]">
         <CrmStateProvider>
           <CrmShell>{children}</CrmShell>
         </CrmStateProvider>
@@ -52,4 +56,3 @@ export default function RootLayout({
     </html>
   );
 }
-

@@ -1,17 +1,38 @@
 @import "tailwindcss";
 
 :root {
-  --background: #F9F6F0;
-  --foreground: #121212;
+  --background: #ffffff;
+  --foreground: #0a0a0b;
   --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-ui: "Montserrat", "Helvetica Neue", Arial, sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background-color: #ffffff;
+  color: #0a0a0b;
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Crisp white surface with architectural light grid + subtle shaded dark corner wash */
+.crm-grid-bg {
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(28, 20, 16, 0.045), transparent 36%),
+    radial-gradient(circle at 88% 92%, rgba(17, 24, 39, 0.04), transparent 40%),
+    linear-gradient(to right, rgba(10, 10, 11, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(10, 10, 11, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+}
+
+.crm-hero-strip {
+  background-color: #0a0a0b;
+  background-image:
+    radial-gradient(circle at 85% 20%, rgba(197, 160, 89, 0.16), transparent 55%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px, 22px 22px;
 }
 
 @media print {
@@ -19,4 +40,3 @@ body {
     display: none !important;
   }
 }
-

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest } from "next/server";
 import { StaffRole } from "@/lib/types";
+import { getSupabaseAdmin } from "./supabase";
 
 export interface StaffJwtPayload {
   sub: string;
@@ -67,11 +68,25 @@ export function verifyJwt(token: string, secret: string): StaffJwtPayload | null
 }
 
 export function getAccessSecret(): string {
-  return process.env.JWT_ACCESS_SECRET || "dev-access-secret-change-in-prod";
+  const secret = process.env.JWT_ACCESS_SECRET;
+  if (!secret || secret.length < 16) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Missing or weak JWT_ACCESS_SECRET in production");
+    }
+    return "local-dev-only-crm-access-secret-key";
+  }
+  return secret;
 }
 
 export function getRefreshSecret(): string {
-  return process.env.JWT_REFRESH_SECRET || "dev-refresh-secret-change-in-prod";
+  const secret = process.env.JWT_REFRESH_SECRET;
+  if (!secret || secret.length < 16) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Missing or weak JWT_REFRESH_SECRET in production");
+    }
+    return "local-dev-only-crm-refresh-secret-key";
+  }
+  return secret;
 }
 
 export function issueStaffTokens(userId: string, role: StaffRole) {
@@ -90,3 +105,22 @@ export function getAuthStaff(req: NextRequest): StaffJwtPayload | null {
   return payload;
 }
 
+export async function requireActiveStaff(
+  req: NextRequest
+): Promise<(StaffJwtPayload & { name: string }) | null> {
+  const payload = getAuthStaff(req);
+  if (!payload) return null;
+  const sb = getSupabaseAdmin();
+  const { data: user } = await sb
+    .from("User")
+    .select("id, name, role, isActive")
+    .eq("id", payload.sub)
+    .maybeSingle();
+
+  if (!user || !user.isActive) return null;
+  return {
+    ...payload,
+    role: user.role as StaffRole,
+    name: String(user.name ?? "Staff"),
+  };
+}

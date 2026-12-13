@@ -1,5 +1,10 @@
 export type StaffRole = "ADMIN" | "MANAGER" | "HELPER";
 export type OfflinePaymentMode = "CASH" | "UPI" | "CARD" | "SPLIT";
+export type StockReason =
+  | "ONLINE_SALE"
+  | "OFFLINE_SALE"
+  | "MANUAL_ADJUST"
+  | "CANCEL_RETURN";
 
 export interface ManagerPermissions {
   canViewAnalytics: boolean;
@@ -42,6 +47,7 @@ export interface ProductVariant {
   productId: string;
   mlSize: string;
   price: number | null;
+  mrp?: number | null;
   stock: number;
   sku: string;
   lowStockThreshold: number;
@@ -53,8 +59,12 @@ export interface Product {
   name: string;
   brand: string;
   category: string;
+  scentFamily?: string;
+  concentration?: string;
+  description?: string;
   images: string[];
   isActive: boolean;
+  isFeatured?: boolean;
   variants: ProductVariant[];
 }
 
@@ -62,6 +72,8 @@ export interface CustomerRecord {
   id: string;
   name: string;
   phone: string;
+  email?: string | null;
+  notes?: string | null;
   visitsCount: number;
   totalSpend: number | null;
 }
@@ -90,6 +102,8 @@ export interface OfflineBillRecord {
   paymentMode: OfflinePaymentMode;
   cashAmount?: number | null;
   upiAmount?: number | null;
+  note?: string | null;
+  syncError?: string;
   createdBy: string;
   createdById: string;
   status: "ACTIVE" | "CANCELLED";
@@ -104,10 +118,31 @@ export interface OnlineOrderRecord {
   customerPhone: string;
   itemsSummary: string;
   total: number | null;
-  orderStatus: "PLACED" | "CONFIRMED" | "PACKED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+  orderStatus:
+    | "PLACED"
+    | "CONFIRMED"
+    | "PACKED"
+    | "SHIPPED"
+    | "DELIVERED"
+    | "CANCELLED";
   paymentStatus: string;
   addressText: string;
   createdAt: string;
+}
+
+export interface StockLedgerRecord {
+  id: string;
+  variantId: string;
+  productName: string;
+  mlSize: string;
+  sku: string;
+  change: number;
+  balanceAfter: number;
+  reason: StockReason;
+  refId: string;
+  userName: string;
+  note?: string | null;
+  timestamp: string;
 }
 
 export interface ShopSettings {
@@ -119,4 +154,3 @@ export interface ShopSettings {
   helperCanDiscount: boolean;
   managerPermissions: ManagerPermissions;
 }
-

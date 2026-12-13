@@ -1,5 +1,11 @@
-const CACHE_NAME = "amin-crm-pwa-v2";
-const APP_SHELL = ["/manifest.json", "/icon.svg"];
+const CACHE_NAME = "amin-crm-pwa-v3";
+const APP_SHELL = [
+  "/manifest.json",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -26,7 +32,12 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        if (res.ok && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/images/") || APP_SHELL.includes(url.pathname))) {
+        if (
+          res.ok &&
+          (url.pathname.startsWith("/_next/static/") ||
+            url.pathname.startsWith("/images/") ||
+            APP_SHELL.includes(url.pathname))
+        ) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
         }
