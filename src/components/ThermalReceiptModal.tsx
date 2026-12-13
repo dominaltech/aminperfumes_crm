@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Printer, X } from "lucide-react";
+import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { formatDateIST, formatINR } from "@/lib/format";
 import { OfflineBillRecord } from "@/lib/types";
@@ -57,7 +58,11 @@ export function ThermalReceiptModal({
           }`}
         >
           <div className="border-b border-dashed border-neutral-400 pb-2 text-center">
-            <p className="text-sm font-bold uppercase">{settings.shopName}</p>
+            <AminBrandLogo
+              variant="compact"
+              className="mx-auto mb-1 h-10 w-auto text-black"
+            />
+            <p className="text-xs font-bold uppercase tracking-wider">{settings.shopName}</p>
             <p className="text-[10px]">{settings.address}</p>
             <p className="text-[9.5px]">
               Ph: {settings.phone} | GSTIN: {settings.gstin}

@@ -8,6 +8,7 @@ import {
   Boxes,
   Download,
   LogOut,
+  Plus,
   Printer,
   ReceiptText,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
   Users,
   WifiOff,
 } from "lucide-react";
+import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { CrmLoginForm } from "@/components/CrmLoginForm";
 import { PwaInstallModal } from "@/components/PwaInstallModal";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
@@ -39,6 +41,8 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     installModalOpen,
     setInstallModalOpen,
     triggerNativeInstall,
+    clearBillDraft,
+    showToast,
     refreshAll,
     logoutStaff,
   } = useCrmState();
@@ -65,7 +69,19 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     icon: React.ComponentType<{ className?: string }>;
   }> = [];
 
-  if (isAdmin || permissions.canViewBills || staffUser.role === "HELPER") {
+  const canBill = isAdmin || permissions.canViewBills || staffUser.role === "HELPER";
+
+  const handleNewBill = () => {
+    clearBillDraft();
+    if (pathname !== "/") {
+      router.push("/");
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    showToast("Ready for a new bill");
+  };
+
+  if (canBill) {
     navItems.push({ label: "Billing", href: "/", icon: ReceiptText });
     navItems.push({ label: "Bills", href: "/bills", icon: Printer });
   }
@@ -93,19 +109,20 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="crm-grid-bg flex min-h-screen flex-col pb-20 text-[#0A0A0B] lg:pb-0">
-      {/* Crisp White Header with subtle black borders */}
-      <header className="no-print sticky top-0 z-30 border-b border-black/10 bg-white/95 backdrop-blur-md">
+      {/* Crisp White Header with Midnight Navy / Champagne accents */}
+      <header className="no-print sticky top-0 z-30 border-b border-slate-900/10 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-serif text-lg font-bold tracking-[0.2em] text-[#0A0A0B]">
-                AMIN
-              </span>
+              <Link href="/" className="flex items-center gap-1.5 text-[#0F172A]">
+                <AminBrandLogo variant="mark" className="h-7 w-auto shrink-0" />
+                <AminBrandLogo variant="wordmark" className="h-5 w-auto shrink-0" />
+              </Link>
               <span
                 className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
                   isAdmin
-                    ? "bg-[#0A0A0B] text-[#D4AF37]"
-                    : "border border-black/20 bg-neutral-100 text-[#0A0A0B]"
+                    ? "bg-[#0F172A] text-[#E7CF9B]"
+                    : "border border-slate-300 bg-slate-100/90 text-[#0F172A]"
                 }`}
               >
                 {staffUser.role}
@@ -140,16 +157,28 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Right Controls: Install App, Offline Mode, Sync, Settings, Sign Out */}
+          {/* Right Controls: + New Bill, Install App, Offline Mode, Sync, Settings, Sign Out */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {canBill && (
+              <button
+                type="button"
+                onClick={handleNewBill}
+                aria-label="New Bill"
+                className="inline-flex items-center gap-1 rounded-full bg-linear-to-r from-[#0F172A] to-[#2C122B] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-xs hover:opacity-95"
+              >
+                <Plus className="h-3.5 w-3.5 text-[#E7CF9B]" />
+                <span>New Bill</span>
+              </button>
+            )}
+
             {!isStandalone && (
               <button
                 type="button"
                 onClick={() => void triggerNativeInstall()}
                 aria-label="Install CRM App"
-                className="inline-flex items-center gap-1 rounded-full bg-[#0A0A0B] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white hover:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#0F172A] hover:border-[#0F172A]"
               >
-                <Download className="h-3 w-3 text-[#D4AF37]" />
+                <Download className="h-3 w-3 text-[#7C5D23]" />
                 <span className="hidden sm:inline">Install App</span>
               </button>
             )}
@@ -240,29 +269,44 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex h-16 items-center justify-around border-t border-black/10 bg-white/95 backdrop-blur-md lg:hidden">
-        {mobileBottomItems.map((item) => {
-          const active =
-            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-semibold ${
-                active ? "text-[#0A0A0B]" : "text-neutral-500"
-              }`}
-            >
-              <span
-                className={`rounded-full px-3 py-1 transition-colors ${
-                  active ? "bg-[#0A0A0B] text-white" : ""
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex h-16 items-center justify-around border-t border-slate-900/10 bg-white/95 backdrop-blur-md lg:hidden">
+        {canBill && (
+          <button
+            type="button"
+            onClick={handleNewBill}
+            aria-label="New Bill Mobile"
+            className="flex flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-bold text-[#0F172A]"
+          >
+            <span className="rounded-full bg-linear-to-r from-[#0F172A] to-[#2C122B] px-3 py-1 text-[#E7CF9B] shadow-xs">
+              <Plus className="h-4 w-4" />
+            </span>
+            <span>New Bill</span>
+          </button>
+        )}
+        {mobileBottomItems
+          .filter((item) => !(canBill && item.href === "/" && mobileBottomItems.length >= 5))
+          .map((item) => {
+            const active =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-semibold ${
+                  active ? "text-[#0F172A]" : "text-neutral-500"
                 }`}
               >
-                <item.icon className="h-4 w-4" />
-              </span>
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
+                <span
+                  className={`rounded-full px-3 py-1 transition-colors ${
+                    active ? "bg-[#0F172A] text-white" : ""
+                  }`}
+                >
+                  <item.icon className="h-4 w-4" />
+                </span>
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
       </nav>
 
       <PwaInstallModal

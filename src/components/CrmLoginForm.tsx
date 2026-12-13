@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, Lock, ShieldCheck, User, UserCog } from "lucide-react";
+import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 
 export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
@@ -32,12 +33,14 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
   return (
     <div className="crm-grid-bg flex min-h-screen items-center justify-center px-4 py-10 text-[#0A0A0B]">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-black/15 bg-white shadow-[0_20px_60px_rgba(0,0,0,0.08)]">
-        {/* Subtle Dark Fragrance Header */}
+        {/* Midnight Navy & Deep Plum Header with Official AMIN Emblem */}
         <div className="crm-hero-strip px-6 py-7 text-center text-white">
-          <p className="font-serif text-4xl font-semibold tracking-[0.28em]">
-            AMIN
-          </p>
-          <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.32em] text-[#D4AF37]">
+          <AminBrandLogo
+            variant="compact"
+            className="mx-auto h-16 w-auto text-white drop-shadow-xs"
+            label="AMIN Perfumes Official Logo"
+          />
+          <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.32em] text-[#E7CF9B]">
             Boutique Billing CRM &bull; PWA
           </p>
           <p className="mt-2 text-[11px] text-neutral-300">

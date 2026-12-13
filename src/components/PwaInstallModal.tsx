@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, Download, MoreVertical, Share, Smartphone, X } from "lucide-react";
+import { CheckCircle2, Download, MoreVertical, Share, X } from "lucide-react";
+import { AminBrandLogo } from "@/components/AminBrandLogo";
 
 export function PwaInstallModal({
   open,
@@ -23,8 +24,8 @@ export function PwaInstallModal({
       <div className="w-full max-w-md rounded-t-2xl border border-black/10 bg-white p-6 text-[#0A0A0B] shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between border-b border-black/10 pb-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0A0A0B] text-white">
-              <Smartphone className="h-4 w-4" />
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0F172A] text-[#E7CF9B]">
+              <AminBrandLogo variant="mark" className="h-5 w-auto" />
             </span>
             <div>
               <h2 className="font-serif text-lg font-bold">Install AMIN CRM App</h2>

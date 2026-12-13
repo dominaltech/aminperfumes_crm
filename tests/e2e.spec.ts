@@ -6,6 +6,9 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
   }) => {
     await page.goto("/");
     await expect(
+      page.getByRole("img", { name: /AMIN Perfumes Official Logo/i })
+    ).toBeVisible();
+    await expect(
       page.getByRole("button", { name: /Admin Login/i })
     ).toBeVisible();
     await expect(
@@ -139,6 +142,10 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(page.getByText("Thermal Receipt")).toBeVisible();
     await page.getByRole("button", { name: /Close receipt/i }).click();
 
+    await page.goto("/bills");
+    // Verify + New Bill taskbar action navigates back to POS & resets cleanly
+    await page.getByRole("button", { name: /^New Bill$/i }).click();
+    await expect(page.getByText(/Counter Billing POS/i)).toBeVisible();
     await page.goto("/bills");
     const cancelBtn = page.getByRole("button", { name: /^Cancel$/i }).first();
     await expect(cancelBtn).toBeVisible();

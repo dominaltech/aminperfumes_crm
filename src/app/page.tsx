@@ -67,6 +67,7 @@ export default function CrmBillingPage() {
     setSplitUpi,
     addItemToBill,
     updateCartQty,
+    clearBillDraft,
     saveAndCreateBill,
     createCustomer,
     offlineQueueMode,
@@ -141,8 +142,50 @@ export default function CrmBillingPage() {
 
   return (
     <div className="space-y-4 pb-28">
+      {/* Quick Counter Bill Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-white/90 px-4 py-2.5 shadow-xs backdrop-blur-xs">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F172A] text-[#E7CF9B]">
+            <ReceiptText className="h-4 w-4" />
+          </span>
+          <div>
+            <h1 className="font-serif text-base font-bold text-[#0F172A]">
+              Counter Billing POS
+            </h1>
+            <p className="text-[11px] text-neutral-500">
+              {cart.length > 0
+                ? `${cart.reduce((s, c) => s + c.qty, 0)} item(s) in current bill`
+                : "Tap any perfume size below to add to bill"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {(cart.length > 0 || customerPhone || customerName || billNote) && (
+            <button
+              type="button"
+              onClick={() => {
+                clearBillDraft();
+                showToast("Cleared draft for a new bill");
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-[#0F172A] hover:border-[#0F172A]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Start New Bill
+            </button>
+          )}
+          {cart.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCheckoutOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-linear-to-r from-[#0F172A] to-[#2C122B] px-3.5 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+            >
+              Checkout {showPrices ? formatINR(cartTotal) : ""}
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Top Customer Lookup + Search Card */}
-      <section className="rounded-xl border border-black/10 bg-white p-4 shadow-xs space-y-3">
+      <section className="rounded-xl border border-slate-900/10 bg-white/95 p-4 shadow-xs space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="relative">
             <Phone className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
