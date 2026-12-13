@@ -15,23 +15,23 @@ body {
   overflow-x: hidden;
 }
 
-/* Clean pure-white surface with soft ambient Midnight Navy, Deep Plum & Silver/Champagne radial washes */
+/* Clean crisp white canvas with luminous Midnight Navy, Deep Plum & Silver/Champagne aura washes */
 .crm-grid-bg {
   background-color: #ffffff;
   background-image:
-    radial-gradient(ellipse 68% 48% at 0% 0%, rgba(15, 23, 42, 0.085), transparent 72%),
-    radial-gradient(ellipse 60% 44% at 100% 0%, rgba(74, 29, 72, 0.075), transparent 70%),
-    radial-gradient(ellipse 56% 42% at 10% 100%, rgba(197, 160, 89, 0.095), transparent 72%),
-    radial-gradient(ellipse 64% 48% at 100% 100%, rgba(15, 23, 42, 0.075), transparent 74%),
-    radial-gradient(ellipse 52% 40% at 92% 45%, rgba(203, 213, 225, 0.22), transparent 68%);
+    radial-gradient(ellipse 72% 58% at 0% 0%, rgba(15, 23, 42, 0.17), transparent 68%),
+    radial-gradient(ellipse 68% 54% at 100% 2%, rgba(104, 34, 98, 0.18), transparent 66%),
+    radial-gradient(ellipse 58% 52% at 88% 55%, rgba(203, 213, 225, 0.28), transparent 68%),
+    radial-gradient(ellipse 66% 54% at 6% 96%, rgba(197, 160, 89, 0.2), transparent 68%),
+    radial-gradient(ellipse 60% 52% at 96% 100%, rgba(30, 41, 82, 0.15), transparent 68%);
   background-attachment: fixed;
 }
 
 .crm-hero-strip {
   background-color: #0f172a;
   background-image:
-    radial-gradient(circle at 86% 16%, rgba(215, 186, 125, 0.2), transparent 54%),
-    radial-gradient(circle at 14% 86%, rgba(92, 33, 88, 0.42), transparent 58%),
+    radial-gradient(circle at 86% 16%, rgba(215, 186, 125, 0.24), transparent 54%),
+    radial-gradient(circle at 14% 86%, rgba(108, 36, 102, 0.45), transparent 58%),
     linear-gradient(135deg, #0b1120 0%, #161d3b 52%, #2c122b 100%);
 }
 
