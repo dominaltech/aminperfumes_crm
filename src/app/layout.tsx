@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0F172A",
+  themeColor: "#0A0A0B",
   width: "device-width",
   initialScale: 1,
 };
@@ -48,7 +48,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="crm-grid-bg min-h-full bg-white text-[#0A0A0B]">
+      <body className="crm-grid-bg min-h-full bg-[#F9F6F0] text-[#121212]">
         <CrmStateProvider>
           <CrmShell>{children}</CrmShell>
         </CrmStateProvider>

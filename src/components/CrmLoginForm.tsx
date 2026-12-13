@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { KeyRound, Lock, ShieldCheck, User, UserCog } from "lucide-react";
+import { Lock, User } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 
@@ -31,92 +31,108 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
   };
 
   return (
-    <div className="crm-grid-bg flex min-h-screen items-center justify-center px-4 py-10 text-[#0A0A0B]">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-black/15 bg-white shadow-[0_20px_60px_rgba(0,0,0,0.08)]">
-        {/* Midnight Navy & Deep Plum Header with Official AMIN Emblem */}
-        <div className="crm-hero-strip px-6 py-7 text-center text-white">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#121212] px-6 py-8 text-white">
+      <div className="w-full max-w-[420px]">
+        {/* Exact Flutter Login Brand Header */}
+        <div className="mb-8 text-center">
           <AminBrandLogo
-            variant="compact"
-            className="mx-auto h-16 w-auto text-white drop-shadow-xs"
+            variant="mark"
+            className="mx-auto mb-3 h-10 w-auto text-[#D4AF37]"
             label="AMIN Perfumes Official Logo"
           />
-          <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.32em] text-[#E7CF9B]">
-            Boutique Billing CRM &bull; PWA
-          </p>
-          <p className="mt-2 text-[11px] text-neutral-300">
-            {roleTab === "ADMIN"
-              ? "Full Executive Controls, Analytics & Boutique Settings"
-              : "Role-Scoped Counter POS & Inventory Operations"}
+          <h1
+            className="text-[40px] font-semibold tracking-[0.25em] text-white leading-none"
+            style={{ fontFamily: "Georgia, 'Playfair Display', serif" }}
+          >
+            AMIN
+          </h1>
+          <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.32em] text-[#D4AF37]">
+            Boutique Billing CRM
           </p>
         </div>
 
-        <div className="p-6 sm:p-7">
-          {/* Dual Login Role Selector */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-black/10 bg-neutral-100 p-1 text-xs font-bold uppercase">
+        {/* Exact Flutter Dark Login Card (#161619) */}
+        <div className="rounded-[16px] border border-[#D4AF37]/25 bg-[#161619] p-5">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D4AF37]">
+            SELECT STAFF LOGIN
+          </p>
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
             <button
               type="button"
+              aria-label="Admin Login"
               onClick={() => {
                 setRoleTab("ADMIN");
                 setError(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 transition-colors ${
+              className={`rounded-[10px] border px-3 py-2.5 text-left transition-colors ${
                 roleTab === "ADMIN"
-                  ? "bg-[#0A0A0B] text-white shadow-xs"
-                  : "text-neutral-600 hover:text-black"
+                  ? "border-[#D4AF37] bg-[#D4AF37] text-[#121212]"
+                  : "border-white/25 bg-[#121212] text-white hover:border-white/50"
               }`}
             >
-              <ShieldCheck className="h-4 w-4" /> Admin Login
+              <p className="text-xs font-extrabold">ADMIN</p>
+              <p
+                className={`mt-0.5 text-[10px] ${
+                  roleTab === "ADMIN" ? "text-black/80" : "text-white/60"
+                }`}
+              >
+                Full CRM + Analytics
+              </p>
             </button>
+
             <button
               type="button"
+              aria-label="Manager Login"
               onClick={() => {
                 setRoleTab("MANAGER");
                 setError(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 transition-colors ${
+              className={`rounded-[10px] border px-3 py-2.5 text-left transition-colors ${
                 roleTab === "MANAGER"
-                  ? "bg-[#0A0A0B] text-white shadow-xs"
-                  : "text-neutral-600 hover:text-black"
+                  ? "border-[#D4AF37] bg-[#D4AF37] text-[#121212]"
+                  : "border-white/25 bg-[#121212] text-white hover:border-white/50"
               }`}
             >
-              <UserCog className="h-4 w-4" /> Manager Login
+              <p className="text-xs font-extrabold">MANAGER</p>
+              <p
+                className={`mt-0.5 text-[10px] ${
+                  roleTab === "MANAGER" ? "text-black/80" : "text-white/60"
+                }`}
+              >
+                Admin-Toggled Scope
+              </p>
             </button>
           </div>
 
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+              className="mt-4 rounded-[8px] border border-red-400 bg-red-900/45 px-3 py-2.5 text-xs text-white"
             >
               {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
             <div>
               <label
                 htmlFor="crm-identifier"
-                className="block text-[11px] font-bold uppercase tracking-wider text-neutral-700"
+                className="mb-1 block text-[11px] font-medium text-white/60"
               >
                 {roleTab === "ADMIN"
-                  ? "Admin Username or Mobile Number"
-                  : "Manager Mobile Number or Username"}
+                  ? "Admin Username or Phone"
+                  : "Manager Username or Phone"}
               </label>
-              <div className="relative mt-1.5">
-                <User className="absolute left-3.5 top-3 h-4 w-4 text-neutral-500" />
+              <div className="relative">
+                <User className="absolute left-3.5 top-3.5 h-4 w-4 text-[#D4AF37]" />
                 <input
                   id="crm-identifier"
-                  type="text"
                   required
-                  autoComplete="username"
-                  placeholder={
-                    roleTab === "ADMIN"
-                      ? "admin.amin or 9820155410"
-                      : "Mobile number or manager.amin"
-                  }
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  className="w-full rounded-lg border border-black/15 bg-white py-2.5 pl-10 pr-3 text-sm text-[#0A0A0B] outline-none focus:border-[#0A0A0B]"
+                  placeholder={roleTab === "ADMIN" ? "admin.amin" : "manager.amin"}
+                  className="w-full rounded-[4px] border border-[#E5DFD3]/25 bg-[#121212] py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-white/30 outline-none focus:border-[#C5A059]"
                 />
               </div>
             </div>
@@ -124,21 +140,20 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
             <div>
               <label
                 htmlFor="crm-password"
-                className="block text-[11px] font-bold uppercase tracking-wider text-neutral-700"
+                className="mb-1 block text-[11px] font-medium text-white/60"
               >
                 Password
               </label>
-              <div className="relative mt-1.5">
-                <KeyRound className="absolute left-3.5 top-3 h-4 w-4 text-neutral-500" />
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-[#D4AF37]" />
                 <input
                   id="crm-password"
                   type="password"
                   required
-                  autoComplete="current-password"
-                  placeholder="Enter password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-lg border border-black/15 bg-white py-2.5 pl-10 pr-3 text-sm text-[#0A0A0B] outline-none focus:border-[#0A0A0B]"
+                  placeholder="Enter password"
+                  className="w-full rounded-[4px] border border-[#E5DFD3]/25 bg-[#121212] py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-white/30 outline-none focus:border-[#C5A059]"
                 />
               </div>
             </div>
@@ -146,12 +161,21 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
             <button
               type="submit"
               disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0A0A0B] py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white transition-colors hover:bg-neutral-800 disabled:opacity-60"
+              className="mt-2 w-full rounded-[3px] bg-[#D4AF37] py-3.5 text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#121212] transition-opacity hover:opacity-95 disabled:opacity-60"
             >
-              <Lock className="h-4 w-4" />
-              {submitting ? "Signing In..." : `Open CRM as ${roleTab}`}
+              {submitting
+                ? "SIGNING IN..."
+                : roleTab === "ADMIN"
+                ? "SIGN IN AS ADMIN"
+                : "SIGN IN AS MANAGER"}
             </button>
           </form>
+        </div>
+
+        <div className="mt-5 rounded-[12px] border border-white/12 bg-white/5 p-3.5 text-xs leading-relaxed text-white/75">
+          {roleTab === "ADMIN"
+            ? "Admin Mode: Full POS billing, live stock edits, online order fulfillment, analytics, total sales, and pricing."
+            : "Manager Mode: Role-authenticated access. Analytics, total sales, and prices follow Admin Settings toggles."}
         </div>
       </div>
     </div>

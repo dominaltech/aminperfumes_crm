@@ -1,7 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+const TECHNICAL_WORDS_REGEX =
+  /\b(Supabase|PostgreSQL|Postgres|Cloudflare|Vercel|Firebase|GitHub)\b/i;
+
+async function assertNoTechnicalWords(page: Page) {
+  const bodyText = await page.locator("body").innerText();
+  expect(bodyText).not.toMatch(TECHNICAL_WORDS_REGEX);
+}
 
 test.describe("AMIN Perfumes CRM Production E2E", () => {
-  test("1. Direct dual-role login prompt, cross-role rejection & Manager price/analytics masking", async ({
+  test("1. Direct dual-role login prompt, cross-role rejection & Manager masking", async ({
     page,
   }) => {
     await page.goto("/");
@@ -14,12 +22,13 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(
       page.getByRole("button", { name: /Manager Login/i })
     ).toBeVisible();
+    await assertNoTechnicalWords(page);
 
     // Cross-role rejection: Admin username in Manager tab
     await page.getByRole("button", { name: /Manager Login/i }).click();
     await page.locator("#crm-identifier").fill("admin.amin");
     await page.locator("#crm-password").fill("AminAdmin@2026");
-    await page.getByRole("button", { name: /Open CRM as MANAGER/i }).click();
+    await page.getByRole("button", { name: /SIGN IN AS MANAGER/i }).click();
     await expect(
       page.getByRole("alert").filter({ hasText: "ADMIN" })
     ).toBeVisible();
@@ -27,11 +36,21 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     // Valid Manager login using 10-digit mobile number
     await page.locator("#crm-identifier").fill("9820991102");
     await page.locator("#crm-password").fill("Manager@2026");
-    await page.getByRole("button", { name: /Open CRM as MANAGER/i }).click();
+    await page.getByRole("button", { name: /SIGN IN AS MANAGER/i }).click();
 
     await expect(page.getByText("MANAGER", { exact: true }).first()).toBeVisible();
-    // Prices are hidden for Manager by default (API & UI)
-    await expect(page.getByText(/Stock \d+/).first()).toBeVisible();
+
+    // Focus search dropdown and verify prices are hidden for Manager
+    const searchInput = page.getByPlaceholder(
+      /Search perfume, attar, or SKU to select/i
+    );
+    await searchInput.click();
+    const variantBtn = page
+      .locator("button")
+      .filter({ hasText: /^\d+ml/ })
+      .first();
+    await expect(variantBtn).toBeVisible();
+    await expect(variantBtn).not.toContainText("₹");
 
     // Navigate to Settings and verify Install App + Paper Width visible, Admin toggles hidden
     await page.goto("/settings");
@@ -41,6 +60,7 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(
       page.getByText(/Admin Controls & Manager Visibility Toggles/i)
     ).toHaveCount(0);
+    await assertNoTechnicalWords(page);
 
     // Verify Manager cannot call PATCH /api/settings directly
     const patchRes = await page.evaluate(async () => {
@@ -58,7 +78,7 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     expect(patchRes).toBe(403);
   });
 
-  test("2. Admin login, Customer CRUD, Stock Batch Adjust, POS Bill + Cancel & Mobile Viewport", async ({
+  test("2. Admin login, Customer Title-Case CRUD, Stock Edit ML Modal, Analytics Filters & Mobile Viewport", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -66,15 +86,24 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
 
     await page.locator("#crm-identifier").fill("admin.amin");
     await page.locator("#crm-password").fill("AminAdmin@2026");
-    await page.getByRole("button", { name: /Open CRM as ADMIN/i }).click();
+    await page.getByRole("button", { name: /SIGN IN AS ADMIN/i }).click();
 
     await expect(page.getByText("ADMIN", { exact: true }).first()).toBeVisible();
+
+    // Clean blank POS initial state until Search is opened
+    await expect(page.getByText(/Ready for a New Bill/i)).toBeVisible();
+
+    // Customer Name auto Title-Case on POS
+    const posNameInput = page.getByPlaceholder("Customer Name");
+    await posNameInput.fill("rahul sharma");
+    await expect(posNameInput).toHaveValue("Rahul Sharma");
 
     // Zero horizontal overflow on POS mobile view
     const posOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(posOverflow).toBe(false);
+    await assertNoTechnicalWords(page);
 
     // Test Install App modal trigger
     await page.getByRole("button", { name: /Install CRM App/i }).click();
@@ -83,10 +112,13 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: /Close install guide/i }).click();
 
-    // Test Customer CRUD: Create -> Edit -> Delete
+    // Test Customer CRUD with Title Case: Create -> Edit -> Delete
     await page.goto("/customers");
+    await assertNoTechnicalWords(page);
     await page.getByRole("button", { name: /Add Customer/i }).click();
-    await page.getByPlaceholder("Customer full name").fill("Playwright Guest");
+    const modalNameInput = page.getByPlaceholder("Customer Full Name");
+    await modalNameInput.fill("playwright guest");
+    await expect(modalNameInput).toHaveValue("Playwright Guest");
     await page.getByPlaceholder("e.g. 9820123456").fill("9998887766");
     await page.getByRole("button", { name: /Save Customer/i }).click();
     await expect(
@@ -97,7 +129,8 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Edit Playwright Guest" }).click();
-    await page.getByPlaceholder("Customer full name").fill("Playwright Guest Edited");
+    await modalNameInput.fill("playwright guest edited");
+    await expect(modalNameInput).toHaveValue("Playwright Guest Edited");
     await page.getByRole("button", { name: /Update Customer/i }).click();
     await expect(
       page.getByText("Playwright Guest Edited", { exact: true })
@@ -108,32 +141,45 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
       .click();
     await expect(page.getByText("Playwright Guest Edited")).toHaveCount(0);
 
-    // Test Stock Batch Adjust (+2 then -2) & Ledger tab
+    // Test Stock ML Edit Modal (and verify ZERO accidental inline +/- buttons)
     await page.goto("/stock");
-    await page.getByRole("button", { name: /Batch/i }).first().click();
-    await page.locator('input[type="number"]').fill("2");
-    await page
-      .getByRole("button", { name: /Apply Stock Change/i })
-      .click();
+    await assertNoTechnicalWords(page);
+    await expect(
+      page.getByRole("button", { name: /Decrease stock by 1/i })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /Increase stock by 1/i })
+    ).toHaveCount(0);
+
+    await page.getByRole("button", { name: /Edit Stock/i }).first().click();
+    await page.locator('input[type="number"]').fill("15");
+    await page.getByRole("button", { name: /Save Stock Update/i }).click();
     await expect(page.getByText(/Stock & ledger updated/i)).toBeVisible();
 
-    await page.getByRole("button", { name: /Batch/i }).first().click();
-    await page.locator('input[type="number"]').fill("-2");
-    await page
-      .getByRole("button", { name: /Apply Stock Change/i })
-      .click();
+    await page.getByRole("button", { name: /Edit Stock/i }).first().click();
+    await page.locator('input[type="number"]').fill("-15");
+    await page.getByRole("button", { name: /Save Stock Update/i }).click();
 
     await page.getByRole("button", { name: /Stock Ledger/i }).click();
     await expect(page.getByText(/MANUAL_ADJUST/i).first()).toBeVisible();
 
-    // Test Single & Bulk Add Product modal UI + Upload control + Offline snapshot + Catalog version API
+    // Test Single & Bulk Add Product modals
     await page.getByRole("button", { name: /^Bulk Add$/i }).click();
     await expect(
-      page.getByText(/Add multiple fragrances in one batch/i)
+      page.getByText(/Add multiple fragrances with 3ml \/ 6ml \/ 12ml sizes/i)
     ).toBeVisible();
-    await page.getByRole("button", { name: /Single Product/i }).click();
-    await expect(page.getByText(/Upload Photo \(Auto WebP\)/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Single$/i }).click();
+    await expect(page.getByText(/Upload Photo/i)).toBeVisible();
     await page.getByRole("button", { name: /Close modal/i }).click();
+
+    // Test Dashboard quick filters & custom calendar
+    await page.goto("/dashboard");
+    await assertNoTechnicalWords(page);
+    await page.getByRole("button", { name: /Today's Sales/i }).click();
+    await page.getByRole("button", { name: /Last 7 Days/i }).click();
+    await page.getByRole("button", { name: /Custom/i }).click();
+    await expect(page.getByRole("button", { name: /Apply Range/i })).toBeVisible();
+    await page.getByRole("button", { name: /All Time/i }).click();
 
     const cacheAndVersionOk = await page.evaluate(async () => {
       const snap = localStorage.getItem("amin_crm_offline_snapshot_v1");
@@ -147,7 +193,7 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     expect(cacheAndVersionOk).toBe(true);
   });
 
-  test("3. Admin POS Bill Create, Print Receipt, Cancel Restore & Settings Page", async ({
+  test("3. Admin POS Search Dropdown Bill Create, Print Receipt, Cancel Restore & Settings Page", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -155,14 +201,18 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
 
     await page.locator("#crm-identifier").fill("admin.amin");
     await page.locator("#crm-password").fill("AminAdmin@2026");
-    await page.getByRole("button", { name: /Open CRM as ADMIN/i }).click();
+    await page.getByRole("button", { name: /SIGN IN AS ADMIN/i }).click();
     await expect(page.getByText("ADMIN", { exact: true }).first()).toBeVisible();
 
-    // Test POS Counter Bill Create -> Thermal Receipt -> Cancel Bill (restores stock)
+    // Open searchable product dropdown -> pick variant chip -> Review & Print
+    await page
+      .getByPlaceholder(/Search perfume, attar, or SKU to select/i)
+      .click();
     const firstVariantBtn = page
       .locator("button")
       .filter({ hasText: /ml · ₹/i })
       .first();
+    await expect(firstVariantBtn).toBeVisible();
     await firstVariantBtn.click();
     await page.getByRole("button", { name: /Review & Print/i }).click();
     await page.getByRole("button", { name: /Save Bill & Print Receipt/i }).click();
@@ -170,9 +220,16 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.getByRole("button", { name: /Close receipt/i }).click();
 
     await page.goto("/bills");
-    // Verify + New Bill taskbar action navigates back to POS & resets cleanly
+    await assertNoTechnicalWords(page);
+    await page.goto("/orders");
+    await assertNoTechnicalWords(page);
+
+    await page.goto("/bills");
+    // Verify + New Bill taskbar action navigates back to POS cleanly
     await page.getByRole("button", { name: /^New Bill$/i }).click();
-    await expect(page.getByText(/Counter Billing POS/i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Counter Billing/i })
+    ).toBeVisible();
     await page.goto("/bills");
     const cancelBtn = page.getByRole("button", { name: /^Cancel$/i }).first();
     await expect(cancelBtn).toBeVisible();
@@ -181,6 +238,7 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
 
     // Mobile Settings viewport overflow check
     await page.goto("/settings");
+    await assertNoTechnicalWords(page);
     await expect(
       page.getByText(/Admin Controls & Manager Visibility Toggles/i)
     ).toBeVisible();
@@ -190,4 +248,3 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     expect(settingsOverflow).toBe(false);
   });
 });
-

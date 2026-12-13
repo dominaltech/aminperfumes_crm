@@ -21,3 +21,14 @@ export function formatDateIST(isoOrLabel: string): string {
   }).format(date);
 }
 
+export function parseMlAmount(mlSize: string | undefined | null): number {
+  const match = String(mlSize ?? "").match(/(\d+)/);
+  if (!match) return 1;
+  return Math.max(1, parseInt(match[1], 10));
+}
+
+export function toTitleCaseName(input: string): string {
+  return input.replace(/(^|\s)([a-z])/g, (_, space: string, ch: string) => {
+    return `${space}${ch.toUpperCase()}`;
+  });
+}

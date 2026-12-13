@@ -3,14 +3,12 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Boxes,
   Copy,
   Edit3,
   History,
   ImagePlus,
   Layers,
   Lock,
-  MinusCircle,
   PackagePlus,
   PlusCircle,
   Search,
@@ -19,11 +17,28 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { InventoryIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import { formatDateIST, formatINR } from "@/lib/format";
-import { Product, ProductVariant } from "@/lib/types";
+import { formatDateIST, formatINR, parseMlAmount } from "@/lib/format";
+import { Product } from "@/lib/types";
 
-const CATEGORIES = ["Oud", "Attar", "Men", "Women", "Unisex", "Bakhoor", "Gift Sets"];
+const CATEGORIES = [
+  "Oud",
+  "Attar",
+  "Men",
+  "Women",
+  "Unisex",
+  "Bakhoor",
+  "Gift Sets",
+];
+
+function makeDefaultVariants(skuPrefix: string) {
+  return [
+    { mlSize: "3ml", price: "350", sku: `${skuPrefix}-03` },
+    { mlSize: "6ml", price: "650", sku: `${skuPrefix}-06` },
+    { mlSize: "12ml", price: "1199", sku: `${skuPrefix}-12` },
+  ];
+}
 
 export default function CrmStockPage() {
   const {
@@ -32,7 +47,7 @@ export default function CrmStockPage() {
     showPrices,
     products,
     stockLedger,
-    adjustStock,
+    adjustProductMlStock,
     createProduct,
     createProductsBulk,
     uploadProductImage,
@@ -45,16 +60,11 @@ export default function CrmStockPage() {
   const [query, setQuery] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
-  // Batch adjust modal
-  const [adjustTarget, setAdjustTarget] = useState<{
-    productName: string;
-    variant: ProductVariant;
-  } | null>(null);
-  const [deltaStr, setDeltaStr] = useState("10");
-  const [reason, setReason] = useState<"MANUAL_ADJUST" | "CANCEL_RETURN">(
-    "MANUAL_ADJUST"
-  );
-  const [note, setNote] = useState("");
+  // Dedicated Edit ML Stock Modal (prevents accidental clicks)
+  const [mlTarget, setMlTarget] = useState<Product | null>(null);
+  const [mlMode, setMlMode] = useState<"DELTA" | "SET">("DELTA");
+  const [mlAmountStr, setMlAmountStr] = useState("100");
+  const [mlNote, setMlNote] = useState("");
 
   // Add / Edit Product modal (supports Single & Bulk Add + compressed WebP upload)
   const [prodModalOpen, setProdModalOpen] = useState(false);
@@ -63,12 +73,13 @@ export default function CrmStockPage() {
   const [pName, setPName] = useState("");
   const [pBrand, setPBrand] = useState("AMIN Signature");
   const [pCategory, setPCategory] = useState("Oud");
+  const [pStockMl, setPStockMl] = useState("500");
   const [pImageUrl, setPImageUrl] = useState("/images/prod-oud-elixir.webp");
   const [uploadingSingleImg, setUploadingSingleImg] = useState(false);
   const [pActive, setPActive] = useState(true);
   const [pVariants, setPVariants] = useState<
-    Array<{ id?: string; mlSize: string; price: string; stock: string; sku: string }>
-  >([{ mlSize: "50ml", price: "2499", stock: "15", sku: "AMN-NEW-050" }]);
+    Array<{ id?: string; mlSize: string; price: string; sku: string }>
+  >(() => makeDefaultVariants("AMN-NEW"));
 
   interface BulkProductDraft {
     key: string;
@@ -77,10 +88,11 @@ export default function CrmStockPage() {
     category: string;
     imageUrl: string;
     uploading: boolean;
-    mlSize: string;
-    price: string;
-    stock: string;
-    sku: string;
+    stockMl: string;
+    price3ml: string;
+    price6ml: string;
+    price12ml: string;
+    skuPrefix: string;
   }
 
   const makeBulkRow = (idx: number): BulkProductDraft => {
@@ -92,10 +104,11 @@ export default function CrmStockPage() {
       category: "Oud",
       imageUrl: "/images/prod-oud-elixir.webp",
       uploading: false,
-      mlSize: "50ml",
-      price: "2499",
-      stock: "20",
-      sku: `AMN-B${stamp}-${idx + 1}`,
+      stockMl: "500",
+      price3ml: "350",
+      price6ml: "650",
+      price12ml: "1199",
+      skuPrefix: `AMN-B${stamp}-${idx + 1}`,
     };
   };
 
@@ -112,7 +125,7 @@ export default function CrmStockPage() {
     return products.filter((p) => {
       if (
         lowStockOnly &&
-        !p.variants.some((v) => v.stock <= v.lowStockThreshold)
+        (p.stockMl ?? 0) > (p.lowStockMlThreshold ?? 50)
       ) {
         return false;
       }
@@ -121,6 +134,7 @@ export default function CrmStockPage() {
         return (
           p.name.toLowerCase().includes(q) ||
           p.category.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q) ||
           p.variants.some((v) => v.sku.toLowerCase().includes(q))
         );
       }
@@ -130,12 +144,12 @@ export default function CrmStockPage() {
 
   if (!canStock && !canProducts) {
     return (
-      <div className="rounded-xl border border-black/10 bg-white p-8 text-center text-xs">
-        <Lock className="mx-auto h-7 w-7 text-[#0A0A0B]" />
-        <p className="mt-2 font-serif text-xl font-bold">
+      <div className="amin-card p-8 text-center text-xs">
+        <Lock className="mx-auto h-7 w-7 text-[#121212]" />
+        <p className="mt-2 font-serif text-xl font-bold text-[#121212]">
           Inventory Restricted
         </p>
-        <p className="mt-1 text-neutral-500">
+        <p className="mt-1 text-[#666666]">
           Stock &amp; Product controls are disabled by Admin Settings.
         </p>
       </div>
@@ -143,21 +157,16 @@ export default function CrmStockPage() {
   }
 
   const openAddProduct = (mode: "SINGLE" | "BULK" = "SINGLE") => {
+    const stamp = Date.now().toString().slice(-4);
     setEditingProduct(null);
     setModalMode(mode);
     setPName("");
     setPBrand("AMIN Signature");
     setPCategory("Oud");
+    setPStockMl("500");
     setPImageUrl("/images/prod-oud-elixir.webp");
     setPActive(true);
-    setPVariants([
-      {
-        mlSize: "50ml",
-        price: "2499",
-        stock: "20",
-        sku: `AMN-${Date.now().toString().slice(-4)}`,
-      },
-    ]);
+    setPVariants(makeDefaultVariants(`AMN-${stamp}`));
     setBulkRows([makeBulkRow(0), makeBulkRow(1)]);
     setProdModalOpen(true);
   };
@@ -168,6 +177,7 @@ export default function CrmStockPage() {
     setPName(prod.name);
     setPBrand(prod.brand);
     setPCategory(prod.category);
+    setPStockMl(String(prod.stockMl ?? 0));
     setPImageUrl(prod.images[0] || "/images/prod-oud-elixir.webp");
     setPActive(prod.isActive);
     setPVariants(
@@ -175,11 +185,17 @@ export default function CrmStockPage() {
         id: v.id,
         mlSize: v.mlSize,
         price: v.price != null ? String(v.price) : "",
-        stock: String(v.stock),
         sku: v.sku,
       }))
     );
     setProdModalOpen(true);
+  };
+
+  const openEditMlModal = (prod: Product) => {
+    setMlTarget(prod);
+    setMlMode("DELTA");
+    setMlAmountStr("100");
+    setMlNote("");
   };
 
   const handleSinglePhotoUpload = async (file: File | undefined) => {
@@ -188,7 +204,7 @@ export default function CrmStockPage() {
     try {
       const url = await uploadProductImage(file);
       setPImageUrl(url);
-      showToast("Compressed & uploaded product image to Supabase!");
+      showToast("Product photo compressed & saved");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Image upload failed");
     } finally {
@@ -196,7 +212,10 @@ export default function CrmStockPage() {
     }
   };
 
-  const handleBulkPhotoUpload = async (rowKey: string, file: File | undefined) => {
+  const handleBulkPhotoUpload = async (
+    rowKey: string,
+    file: File | undefined
+  ) => {
     if (!file) return;
     setBulkRows((prev) =>
       prev.map((r) => (r.key === rowKey ? { ...r, uploading: true } : r))
@@ -208,7 +227,7 @@ export default function CrmStockPage() {
           r.key === rowKey ? { ...r, imageUrl: url, uploading: false } : r
         )
       );
-      showToast("Row photo compressed to WebP & uploaded!");
+      showToast("Row photo compressed & saved");
     } catch (err) {
       setBulkRows((prev) =>
         prev.map((r) => (r.key === rowKey ? { ...r, uploading: false } : r))
@@ -220,12 +239,14 @@ export default function CrmStockPage() {
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    const totalMl = Math.max(0, parseInt(pStockMl, 10) || 0);
     try {
       if (editingProduct) {
         await updateProduct(editingProduct.id, {
           name: pName,
           brand: pBrand,
           category: pCategory,
+          stockMl: canStock ? totalMl : undefined,
           images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           isActive: pActive,
           variants: showPrices
@@ -242,13 +263,17 @@ export default function CrmStockPage() {
           name: pName,
           brand: pBrand,
           category: pCategory,
+          stockMl: totalMl,
           images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
-          variants: pVariants.map((v) => ({
-            mlSize: v.mlSize,
-            price: Number(v.price) || 0,
-            stock: Number(v.stock) || 0,
-            sku: v.sku,
-          })),
+          variants: pVariants.map((v) => {
+            const sizeMl = parseMlAmount(v.mlSize);
+            return {
+              mlSize: v.mlSize,
+              price: Number(v.price) || 0,
+              stock: Math.floor(totalMl / Math.max(1, sizeMl)),
+              sku: v.sku,
+            };
+          }),
         });
       }
       setProdModalOpen(false);
@@ -269,75 +294,109 @@ export default function CrmStockPage() {
     setSaving(true);
     try {
       await createProductsBulk(
-        validRows.map((r) => ({
-          name: r.name.trim(),
-          brand: r.brand.trim() || "AMIN Signature",
-          category: r.category || "Oud",
-          images: r.imageUrl.trim() ? [r.imageUrl.trim()] : undefined,
-          variants: [
-            {
-              mlSize: r.mlSize.trim() || "50ml",
-              price: Number(r.price) || 0,
-              stock: Number(r.stock) || 0,
-              sku: r.sku.trim(),
-            },
-          ],
-        }))
+        validRows.map((r) => {
+          const totalMl = Math.max(0, parseInt(r.stockMl, 10) || 0);
+          return {
+            name: r.name.trim(),
+            brand: r.brand.trim() || "AMIN Signature",
+            category: r.category || "Oud",
+            stockMl: totalMl,
+            images: r.imageUrl.trim() ? [r.imageUrl.trim()] : undefined,
+            variants: [
+              {
+                mlSize: "3ml",
+                price: Number(r.price3ml) || 0,
+                stock: Math.floor(totalMl / 3),
+                sku: `${r.skuPrefix.trim()}-03`,
+              },
+              {
+                mlSize: "6ml",
+                price: Number(r.price6ml) || 0,
+                stock: Math.floor(totalMl / 6),
+                sku: `${r.skuPrefix.trim()}-06`,
+              },
+              {
+                mlSize: "12ml",
+                price: Number(r.price12ml) || 0,
+                stock: Math.floor(totalMl / 12),
+                sku: `${r.skuPrefix.trim()}-12`,
+              },
+            ],
+          };
+        })
       );
       setProdModalOpen(false);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Bulk product save failed");
+      showToast(
+        err instanceof Error ? err.message : "Bulk product save failed"
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleBatchAdjust = async (e: React.FormEvent) => {
+  const handleSaveMlAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adjustTarget) return;
-    const delta = parseInt(deltaStr, 10);
-    if (!delta || Number.isNaN(delta)) {
-      showToast("Enter a non-zero integer quantity");
+    if (!mlTarget) return;
+    const val = parseInt(mlAmountStr, 10);
+    if (Number.isNaN(val) || (mlMode === "DELTA" && val === 0) || (mlMode === "SET" && val < 0)) {
+      showToast(
+        mlMode === "SET"
+          ? "Enter a valid non-negative ML total"
+          : "Enter a non-zero ML adjustment amount"
+      );
       return;
     }
     setSaving(true);
     try {
-      await adjustStock(adjustTarget.variant.id, delta, reason, note);
-      setAdjustTarget(null);
-      setNote("");
+      await adjustProductMlStock(mlTarget.id, val, mlMode, mlNote);
+      setMlTarget(null);
+      setMlNote("");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Stock adjust failed");
+      showToast(err instanceof Error ? err.message : "Stock update failed");
     } finally {
       setSaving(false);
     }
   };
 
+  const previewNewMl = mlTarget
+    ? mlMode === "SET"
+      ? Math.max(0, parseInt(mlAmountStr, 10) || 0)
+      : Math.max(0, (mlTarget.stockMl ?? 0) + (parseInt(mlAmountStr, 10) || 0))
+    : 0;
+
   return (
-    <div className="space-y-4">
-      <div className="crm-hero-strip flex flex-wrap items-center justify-between gap-3 rounded-xl p-4 text-white">
-        <div>
-          <h1 className="font-serif text-2xl font-bold">
-            Central Inventory &amp; Products
-          </h1>
-          <p className="text-xs text-neutral-300">
-            Live multi-channel stock &amp; SKU management synced with Website
-          </p>
+    <div className="space-y-4 pb-10">
+      {/* Obsidian Hero Strip (Flutter OwnerStockScreen style) */}
+      <div className="crm-hero-strip flex flex-wrap items-center justify-between gap-3 rounded-[4px] p-4 text-white">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-[4px] border border-[#C5A059]/30 bg-white/5 text-[#D4AF37]">
+            <InventoryIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <h1 className="font-serif text-xl font-bold text-white sm:text-2xl">
+              Central Inventory &amp; ML Pool
+            </h1>
+            <p className="text-xs text-[#C5A059]">
+              Bulk milliliter stock shared across 3ml, 6ml &amp; 12ml bottles
+            </p>
+          </div>
         </div>
         {canProducts && (isAdmin || showPrices) && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => openAddProduct("SINGLE")}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold uppercase text-[#0F172A] hover:bg-neutral-200"
+              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#D4AF37] px-3.5 py-2 text-xs font-bold uppercase text-[#121212] hover:bg-[#C5A059]"
             >
               <PackagePlus className="h-3.5 w-3.5" /> Add Product
             </button>
             <button
               type="button"
               onClick={() => openAddProduct("BULK")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-white hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#C5A059]/45 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-white hover:bg-white/20"
             >
-              <Layers className="h-3.5 w-3.5 text-[#E7CF9B]" /> Bulk Add
+              <Layers className="h-3.5 w-3.5 text-[#D4AF37]" /> Bulk Add
             </button>
           </div>
         )}
@@ -348,48 +407,49 @@ export default function CrmStockPage() {
         <button
           type="button"
           onClick={() => setTab("STOCK")}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold uppercase ${
+          className={`inline-flex items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-bold uppercase transition-colors ${
             tab === "STOCK"
-              ? "bg-[#0A0A0B] text-white"
-              : "border border-black/15 bg-white text-neutral-700"
+              ? "bg-[#121212] text-[#D4AF37]"
+              : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
           }`}
         >
-          <Boxes className="h-3.5 w-3.5" /> Inventory ({products.length})
+          <InventoryIcon className="h-3.5 w-3.5" /> Inventory ({products.length})
         </button>
         {canStock && (
           <button
             type="button"
             onClick={() => setTab("LEDGER")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold uppercase ${
+            className={`inline-flex items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-bold uppercase transition-colors ${
               tab === "LEDGER"
-                ? "bg-[#0A0A0B] text-white"
-                : "border border-black/15 bg-white text-neutral-700"
+                ? "bg-[#121212] text-[#D4AF37]"
+                : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
             }`}
           >
-            <History className="h-3.5 w-3.5" /> Stock Ledger ({stockLedger.length})
+            <History className="h-3.5 w-3.5" /> Stock Ledger (
+            {stockLedger.length})
           </button>
         )}
       </div>
 
       {tab === "STOCK" ? (
         <>
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-black/10 bg-white p-3.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
+          <div className="amin-card flex flex-wrap items-center gap-2 p-3.5">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search fragrance name, category, or SKU..."
-                className="w-full rounded-lg border border-black/15 bg-white py-2 pl-9 pr-3 text-xs text-[#0A0A0B] outline-none focus:border-black"
+                className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
               />
             </div>
             <button
               type="button"
               onClick={() => setLowStockOnly(!lowStockOnly)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${
+              className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-2 text-xs font-semibold ${
                 lowStockOnly
-                  ? "bg-amber-100 text-amber-900 border border-amber-300"
-                  : "border border-black/15 bg-white text-neutral-700"
+                  ? "border border-[#B45309]/40 bg-[#B45309]/10 text-[#B45309]"
+                  : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
               }`}
             >
               <AlertTriangle className="h-3.5 w-3.5" /> Low Stock Only
@@ -397,44 +457,73 @@ export default function CrmStockPage() {
           </div>
 
           <div className="space-y-3">
-            {filteredProducts.map((prod) => (
-              <div
-                key={prod.id}
-                className="rounded-xl border border-black/10 bg-white p-4 text-xs shadow-xs"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={prod.images[0] || "/images/prod-oud-elixir.webp"}
-                      alt={prod.name}
-                      className="h-14 w-14 shrink-0 rounded-lg border border-black/10 bg-neutral-50 object-cover"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-serif text-lg font-bold text-[#0A0A0B]">
-                          {prod.name}
-                        </p>
-                        {!prod.isActive && (
-                          <span className="shrink-0 rounded bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
-                            Hidden
+            {filteredProducts.map((prod) => {
+              const totalMl = prod.stockMl ?? 0;
+              const lowMl = totalMl <= (prod.lowStockMlThreshold ?? 50);
+
+              return (
+                <div key={prod.id} className="amin-card p-4 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={prod.images[0] || "/images/prod-oud-elixir.webp"}
+                        alt={prod.name}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = "/images/prod-oud-elixir.webp";
+                        }}
+                        className="h-14 w-14 shrink-0 rounded-[4px] border border-[#E5DFD3] bg-[#F4EFE4] object-cover"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate font-serif text-lg font-bold text-[#121212]">
+                            {prod.name}
+                          </p>
+                          <span
+                            className={`rounded-[4px] px-2.5 py-0.5 text-[11px] font-bold ${
+                              totalMl <= 0
+                                ? "bg-[#B91C1C]/10 text-[#B91C1C]"
+                                : lowMl
+                                ? "bg-[#B45309]/15 text-[#B45309]"
+                                : "bg-[#157A4F]/10 text-[#157A4F]"
+                            }`}
+                          >
+                            {totalMl} ml available
                           </span>
-                        )}
+                          {!prod.isActive && (
+                            <span className="shrink-0 rounded-[4px] bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
+                              Hidden
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#666666]">
+                          {prod.brand} &middot; {prod.category}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-neutral-500">
-                        {prod.brand} &middot; {prod.category}
-                      </p>
                     </div>
-                  </div>
-                  {canProducts && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openEditProduct(prod)}
-                        aria-label={`Edit ${prod.name}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-black/15 px-2.5 py-1 text-[11px] font-semibold hover:border-black"
-                      >
-                        <Edit3 className="h-3 w-3" /> Edit
-                      </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canStock && (
+                        <button
+                          type="button"
+                          onClick={() => openEditMlModal(prod)}
+                          aria-label={`Edit Stock for ${prod.name}`}
+                          className="inline-flex items-center gap-1 rounded-[4px] bg-[#121212] px-3 py-1.5 text-[11px] font-bold text-[#D4AF37] hover:bg-neutral-800"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" /> Edit
+                          Stock
+                        </button>
+                      )}
+                      {canProducts && (
+                        <button
+                          type="button"
+                          onClick={() => openEditProduct(prod)}
+                          aria-label={`Edit ${prod.name}`}
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#121212] hover:border-[#121212]"
+                        >
+                          <Edit3 className="h-3 w-3" /> Edit Details
+                        </button>
+                      )}
                       {isAdmin && (
                         <button
                           type="button"
@@ -450,125 +539,98 @@ export default function CrmStockPage() {
                             }
                           }}
                           aria-label={`Delete ${prod.name}`}
-                          className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                          className="rounded-[4px] border border-[#B91C1C]/25 p-1.5 text-[#B91C1C] hover:bg-[#B91C1C]/10"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
-                  )}
-                </div>
+                  </div>
 
-                <div className="mt-3 space-y-2">
-                  {prod.variants.map((v) => {
-                    const isLow = v.stock <= v.lowStockThreshold;
-                    return (
-                      <div
-                        key={v.id}
-                        className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2.5"
-                      >
-                        <div>
-                          <p className="font-semibold text-[#0A0A0B]">
-                            {v.mlSize}
-                            {showPrices ? ` · ${formatINR(v.price)}` : ""}
-                          </p>
-                          <p className="font-mono text-[11px] text-neutral-500">
-                            SKU {v.sku}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                              isLow
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-emerald-50 text-emerald-800"
-                            }`}
+                  {/* Read-only variant list derived from shared ML pool (NO accidental -/+ click buttons) */}
+                  <div className="mt-3 grid gap-2 border-t border-[#E5DFD3] pt-3 sm:grid-cols-3">
+                    {prod.variants
+                      .filter((v) => v.isActive !== false)
+                      .map((v) => {
+                        const unitMl = parseMlAmount(v.mlSize);
+                        const bottlesPossible = Math.floor(
+                          totalMl / Math.max(1, unitMl)
+                        );
+                        return (
+                          <div
+                            key={v.id}
+                            className="flex items-center justify-between rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-2"
                           >
-                            {v.stock} qty
-                          </span>
-                          {canStock && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => void adjustStock(v.id, -1)}
-                                className="text-neutral-600 hover:text-red-600"
-                                aria-label="Decrease stock by 1"
-                              >
-                                <MinusCircle className="h-5 w-5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void adjustStock(v.id, 1)}
-                                className="text-neutral-600 hover:text-emerald-700"
-                                aria-label="Increase stock by 1"
-                              >
-                                <PlusCircle className="h-5 w-5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAdjustTarget({
-                                    productName: prod.name,
-                                    variant: v,
-                                  });
-                                  setDeltaStr("10");
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-black/15 px-2.5 py-1 text-[11px] font-semibold hover:border-black"
-                              >
-                                <SlidersHorizontal className="h-3 w-3" /> Batch
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                            <div>
+                              <p className="font-bold text-[#121212]">
+                                {v.mlSize}
+                                {showPrices ? ` · ${formatINR(v.price)}` : ""}
+                              </p>
+                              <p className="font-mono text-[10px] text-[#666666]">
+                                SKU {v.sku}
+                              </p>
+                            </div>
+                            <span
+                              className={`rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold ${
+                                bottlesPossible <= 0
+                                  ? "bg-[#B91C1C]/10 text-[#B91C1C]"
+                                  : bottlesPossible <= 3
+                                  ? "bg-[#B45309]/10 text-[#B45309]"
+                                  : "bg-white text-[#121212] border border-[#E5DFD3]"
+                              }`}
+                            >
+                              {bottlesPossible} pcs left
+                            </span>
+                          </div>
+                        );
+                      })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </>
       ) : (
         <div className="space-y-2.5">
           {stockLedger.length === 0 ? (
-            <div className="rounded-xl border border-black/10 bg-white p-8 text-center text-xs text-neutral-500">
+            <div className="amin-card p-8 text-center text-xs text-[#666666]">
               No stock ledger activity logged yet.
             </div>
           ) : (
             stockLedger.map((entry) => (
               <div
                 key={entry.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/10 bg-white p-3.5 text-xs"
+                className="amin-card flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs"
               >
                 <div>
-                  <p className="font-bold text-[#0A0A0B]">
+                  <p className="font-bold text-[#121212]">
                     {entry.productName} ({entry.mlSize}){" "}
-                    <span className="font-mono text-[10.5px] font-normal text-neutral-500">
+                    <span className="font-mono text-[10.5px] font-normal text-[#666666]">
                       {entry.sku}
                     </span>
                   </p>
-                  <p className="mt-0.5 text-[11px] text-neutral-500">
+                  <p className="mt-0.5 text-[11px] text-[#666666]">
                     {entry.reason} &middot; Ref {entry.refId} &middot;{" "}
                     {entry.userName} &middot; {formatDateIST(entry.timestamp)}
                   </p>
                   {entry.note && (
-                    <p className="mt-0.5 text-[11px] italic text-neutral-600">
+                    <p className="mt-0.5 text-[11px] italic text-[#666666]">
                       {entry.note}
                     </p>
                   )}
                 </div>
                 <div className="text-right">
                   <span
-                    className={`inline-block rounded-full px-2.5 py-0.5 font-bold ${
+                    className={`inline-block rounded-[4px] px-2.5 py-0.5 font-bold ${
                       entry.change >= 0
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-red-50 text-red-700"
+                        ? "bg-[#157A4F]/10 text-[#157A4F]"
+                        : "bg-[#B91C1C]/10 text-[#B91C1C]"
                     }`}
                   >
-                    {entry.change >= 0 ? `+${entry.change}` : entry.change}
+                    {entry.change >= 0 ? `+${entry.change}` : entry.change} ml
                   </span>
-                  <p className="mt-1 text-[11px] font-semibold text-neutral-600">
-                    Bal: {entry.balanceAfter}
+                  <p className="mt-1 text-[11px] font-semibold text-[#666666]">
+                    Bal: {entry.balanceAfter} ml
                   </p>
                 </div>
               </div>
@@ -577,71 +639,115 @@ export default function CrmStockPage() {
         </div>
       )}
 
-      {/* Batch Stock Adjust Modal */}
-      {adjustTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+      {/* Intentional Edit Stock ML Modal */}
+      {mlTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <form
-            onSubmit={handleBatchAdjust}
-            className="w-full max-w-sm space-y-4 rounded-2xl border border-black/10 bg-white p-5 text-xs text-[#0A0A0B] shadow-2xl"
+            onSubmit={handleSaveMlAdjustment}
+            className="w-full max-w-sm space-y-4 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-xs text-[#121212] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-black/10 pb-3">
+            <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3">
               <div>
-                <h2 className="font-serif text-lg font-bold">
-                  Batch Stock Adjustment
+                <h2 className="font-serif text-lg font-bold text-[#121212]">
+                  Edit Stock Pool (ML)
                 </h2>
-                <p className="text-[11px] text-neutral-500">
-                  {adjustTarget.productName} ({adjustTarget.variant.mlSize}) &middot; Current:{" "}
-                  {adjustTarget.variant.stock}
+                <p className="text-[11px] text-[#666666]">
+                  {mlTarget.name} &middot; Current:{" "}
+                  <strong className="text-[#121212]">
+                    {mlTarget.stockMl ?? 0} ml
+                  </strong>
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setAdjustTarget(null)}
-                aria-label="Close modal"
+                onClick={() => setMlTarget(null)}
+                aria-label="Close stock modal"
+                className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMlMode("DELTA");
+                  setMlAmountStr("100");
+                }}
+                className={`rounded-[4px] border py-2 text-[11px] font-bold uppercase ${
+                  mlMode === "DELTA"
+                    ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                    : "border-[#E5DFD3] bg-white text-[#666666]"
+                }`}
+              >
+                Add / Deduct ML
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMlMode("SET");
+                  setMlAmountStr(String(mlTarget.stockMl ?? 0));
+                }}
+                className={`rounded-[4px] border py-2 text-[11px] font-bold uppercase ${
+                  mlMode === "SET"
+                    ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                    : "border-[#E5DFD3] bg-white text-[#666666]"
+                }`}
+              >
+                Set Exact Total ML
+              </button>
+            </div>
+
             <div>
               <label className="font-semibold">
-                Quantity Change (+ to add, - to deduct)
+                {mlMode === "SET"
+                  ? "New Total Stock (ml)"
+                  : "Change in ml (+ to restock, - to deduct)"}
               </label>
               <input
                 type="number"
                 required
-                value={deltaStr}
-                onChange={(e) => setDeltaStr(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-sm"
+                value={mlAmountStr}
+                onChange={(e) => setMlAmountStr(e.target.value)}
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-sm font-bold text-[#121212] outline-none focus:border-[#C5A059]"
               />
+              {mlMode === "DELTA" && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {["50", "100", "250", "500", "-50"].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setMlAmountStr(preset)}
+                      className="rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1 text-[10px] font-bold text-[#121212] hover:border-[#C5A059]"
+                    >
+                      {Number(preset) > 0 ? `+${preset}ml` : `${preset}ml`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 rounded-[4px] border border-[#C5A059]/30 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#121212]">
+                New Balance Preview:{" "}
+                <span className="text-[#157A4F]">{previewNewMl} ml</span>
+              </p>
             </div>
+
             <div>
-              <label className="font-semibold">Reason</label>
-              <select
-                value={reason}
-                onChange={(e) =>
-                  setReason(e.target.value as "MANUAL_ADJUST" | "CANCEL_RETURN")
-                }
-                className="mt-1 w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-xs"
-              >
-                <option value="MANUAL_ADJUST">Manual Restock / Audit</option>
-                <option value="CANCEL_RETURN">Customer Return</option>
-              </select>
-            </div>
-            <div>
-              <label className="font-semibold">Batch / Note</label>
+              <label className="font-semibold">Batch / Reason Note</label>
               <input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. Fresh Kannauj distillation batch #204"
-                className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-xs"
+                value={mlNote}
+                onChange={(e) => setMlNote(e.target.value)}
+                placeholder="e.g. Fresh Kannauj distillation batch"
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-xs outline-none focus:border-[#C5A059]"
               />
             </div>
+
             <button
               type="submit"
               disabled={saving}
-              className="w-full rounded-lg bg-[#0A0A0B] py-3 font-bold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-50"
+              className="w-full rounded-[4px] bg-[#121212] py-3 font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-50"
             >
-              {saving ? "Applying..." : "Apply Stock Change"}
+              {saving ? "Updating Stock..." : "Save Stock Update"}
             </button>
           </form>
         </div>
@@ -649,46 +755,47 @@ export default function CrmStockPage() {
 
       {/* Product Single / Bulk Add & Edit Modal */}
       {prodModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
           <div
-            className={`max-h-[92vh] w-full overflow-y-auto rounded-2xl border border-black/10 bg-white p-5 text-xs text-[#0A0A0B] shadow-2xl ${
+            className={`max-h-[92vh] w-full overflow-y-auto rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-xs text-[#121212] shadow-2xl ${
               modalMode === "BULK" && !editingProduct ? "max-w-3xl" : "max-w-md"
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-3">
               <div>
-                <h2 className="font-serif text-xl font-bold text-[#0F172A]">
+                <h2 className="font-serif text-xl font-bold text-[#121212]">
                   {editingProduct
-                    ? "Edit Product"
+                    ? "Edit Product Details"
                     : modalMode === "BULK"
-                    ? "Bulk Add Products"
+                    ? "Bulk Add Fragrances"
                     : "Add New Fragrance"}
                 </h2>
-                <p className="text-[11px] text-neutral-500">
-                  Images compress to WebP &amp; sync directly with Supabase Storage
+                <p className="text-[11px] text-[#666666]">
+                  Photos automatically compress for fast loading &amp; cloud
+                  sync
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 {!editingProduct && (
-                  <div className="flex rounded-lg border border-black/15 bg-neutral-100 p-0.5 text-[10px] font-bold uppercase">
+                  <div className="flex rounded-[4px] border border-[#E5DFD3] bg-white p-0.5 text-[10px] font-bold uppercase">
                     <button
                       type="button"
                       onClick={() => setModalMode("SINGLE")}
-                      className={`rounded-md px-2.5 py-1 ${
+                      className={`rounded-[3px] px-2.5 py-1 ${
                         modalMode === "SINGLE"
-                          ? "bg-[#0F172A] text-white"
-                          : "text-neutral-600"
+                          ? "bg-[#121212] text-[#D4AF37]"
+                          : "text-[#666666]"
                       }`}
                     >
-                      Single Product
+                      Single
                     </button>
                     <button
                       type="button"
                       onClick={() => setModalMode("BULK")}
-                      className={`rounded-md px-2.5 py-1 ${
+                      className={`rounded-[3px] px-2.5 py-1 ${
                         modalMode === "BULK"
-                          ? "bg-[#0F172A] text-white"
-                          : "text-neutral-600"
+                          ? "bg-[#121212] text-[#D4AF37]"
+                          : "text-[#666666]"
                       }`}
                     >
                       Bulk Add
@@ -699,7 +806,7 @@ export default function CrmStockPage() {
                   type="button"
                   onClick={() => setProdModalOpen(false)}
                   aria-label="Close modal"
-                  className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100 hover:text-black"
+                  className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -708,19 +815,18 @@ export default function CrmStockPage() {
 
             {modalMode === "SINGLE" || editingProduct ? (
               <form onSubmit={handleSaveProduct} className="mt-4 space-y-3.5">
-                {/* Compressed WebP Image Upload */}
-                <div className="flex items-center gap-3 rounded-xl border border-slate-900/10 bg-slate-50/70 p-3">
+                <div className="flex items-center gap-3 rounded-[4px] border border-[#E5DFD3] bg-white p-3">
                   <img
                     src={pImageUrl || "/images/prod-oud-elixir.webp"}
                     alt="Product preview"
-                    className="h-16 w-16 shrink-0 rounded-lg border border-black/10 bg-white object-cover"
+                    className="h-16 w-16 shrink-0 rounded-[4px] border border-[#E5DFD3] bg-[#F4EFE4] object-cover"
                   />
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95">
-                      <Upload className="h-3.5 w-3.5 text-[#E7CF9B]" />
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] bg-[#121212] px-3 py-1.5 text-[11px] font-bold text-[#D4AF37] hover:bg-neutral-800">
+                      <Upload className="h-3.5 w-3.5" />
                       {uploadingSingleImg
                         ? "Compressing & Uploading..."
-                        : "Upload Photo (Auto WebP)"}
+                        : "Upload Photo"}
                       <input
                         type="file"
                         accept="image/*"
@@ -737,7 +843,7 @@ export default function CrmStockPage() {
                       value={pImageUrl}
                       onChange={(e) => setPImageUrl(e.target.value)}
                       placeholder="Image URL or /images/prod-oud-elixir.webp"
-                      className="w-full rounded border border-black/15 bg-white px-2.5 py-1 text-[11px]"
+                      className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1 text-[11px]"
                     />
                   </div>
                 </div>
@@ -749,18 +855,18 @@ export default function CrmStockPage() {
                     value={pName}
                     onChange={(e) => setPName(e.target.value)}
                     placeholder="e.g. Shahi Kashmiri Saffron"
-                    className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-sm"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-2.5">
                   <div>
                     <label className="font-semibold">Brand</label>
                     <input
                       required
                       value={pBrand}
                       onChange={(e) => setPBrand(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-2 text-xs"
                     />
                   </div>
                   <div>
@@ -768,7 +874,7 @@ export default function CrmStockPage() {
                     <select
                       value={pCategory}
                       onChange={(e) => setPCategory(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-2 text-xs"
                     >
                       {CATEGORIES.map((c) => (
                         <option key={c} value={c}>
@@ -776,6 +882,17 @@ export default function CrmStockPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold">Stock Pool (ml)</label>
+                    <input
+                      required
+                      type="number"
+                      min={0}
+                      value={pStockMl}
+                      onChange={(e) => setPStockMl(e.target.value)}
+                      className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-2 text-xs font-bold"
+                    />
                   </div>
                 </div>
 
@@ -790,14 +907,14 @@ export default function CrmStockPage() {
                   </label>
                 )}
 
-                <div className="space-y-2 border-t border-black/10 pt-3">
-                  <p className="font-bold uppercase tracking-wider text-neutral-600">
-                    ML Variants
+                <div className="space-y-2 border-t border-[#E5DFD3] pt-3">
+                  <p className="font-bold uppercase tracking-wider text-[#666666]">
+                    Bottle Sizes &amp; Prices (3ml / 6ml / 12ml)
                   </p>
                   {pVariants.map((v, idx) => (
                     <div
                       key={idx}
-                      className="grid grid-cols-4 gap-2 rounded-lg border border-black/10 bg-neutral-50 p-2"
+                      className="grid grid-cols-3 gap-2 rounded-[4px] border border-[#E5DFD3] bg-white p-2"
                     >
                       <input
                         required
@@ -809,8 +926,8 @@ export default function CrmStockPage() {
                             )
                           )
                         }
-                        placeholder="50ml"
-                        className="rounded border border-black/15 bg-white px-2 py-1.5"
+                        placeholder="3ml"
+                        className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5"
                       />
                       {showPrices ? (
                         <input
@@ -825,10 +942,10 @@ export default function CrmStockPage() {
                             )
                           }
                           placeholder="Price ₹"
-                          className="rounded border border-black/15 bg-white px-2 py-1.5"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5"
                         />
                       ) : (
-                        <span className="flex items-center justify-center text-[10px] text-neutral-500">
+                        <span className="flex items-center justify-center text-[10px] text-[#666666]">
                           Hidden
                         </span>
                       )}
@@ -843,28 +960,8 @@ export default function CrmStockPage() {
                           )
                         }
                         placeholder="SKU"
-                        className="rounded border border-black/15 bg-white px-2 py-1.5"
+                        className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5 font-mono"
                       />
-                      {!editingProduct ? (
-                        <input
-                          required
-                          type="number"
-                          value={v.stock}
-                          onChange={(e) =>
-                            setPVariants((prev) =>
-                              prev.map((it, i) =>
-                                i === idx ? { ...it, stock: e.target.value } : it
-                              )
-                            )
-                          }
-                          placeholder="Stock"
-                          className="rounded border border-black/15 bg-white px-2 py-1.5"
-                        />
-                      ) : (
-                        <span className="flex items-center justify-center text-[10px] text-neutral-500">
-                          Stock: {v.stock}
-                        </span>
-                      )}
                     </div>
                   ))}
                   {!editingProduct && (
@@ -874,16 +971,15 @@ export default function CrmStockPage() {
                         setPVariants((prev) => [
                           ...prev,
                           {
-                            mlSize: "100ml",
-                            price: "3999",
-                            stock: "10",
+                            mlSize: "24ml",
+                            price: "2199",
                             sku: `AMN-${Date.now().toString().slice(-4)}-${prev.length + 1}`,
                           },
                         ])
                       }
-                      className="text-[11px] font-bold text-[#0A0A0B] underline"
+                      className="text-[11px] font-bold text-[#9C7A38] underline"
                     >
-                      + Add another ML variant
+                      + Add another bottle size
                     </button>
                   )}
                 </div>
@@ -891,7 +987,7 @@ export default function CrmStockPage() {
                 <button
                   type="submit"
                   disabled={saving || uploadingSingleImg}
-                  className="w-full rounded-lg bg-[#0F172A] py-3 font-bold uppercase tracking-wider text-white hover:opacity-95 disabled:opacity-50"
+                  className="w-full rounded-[4px] bg-[#121212] py-3 font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-50"
                 >
                   {saving
                     ? "Saving..."
@@ -901,36 +997,40 @@ export default function CrmStockPage() {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleSaveBulkProducts} className="mt-4 space-y-3">
+              <form
+                onSubmit={handleSaveBulkProducts}
+                className="mt-4 space-y-3"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] font-medium text-neutral-600">
-                    Add multiple fragrances in one batch ({bulkRows.length} rows)
+                  <p className="text-[11px] font-medium text-[#666666]">
+                    Add multiple fragrances with 3ml / 6ml / 12ml sizes (
+                    {bulkRows.length} rows)
                   </p>
                   <button
                     type="button"
                     onClick={() =>
                       setBulkRows((prev) => [...prev, makeBulkRow(prev.length)])
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/15 bg-white px-3 py-1.5 text-[11px] font-bold text-[#0F172A] hover:border-[#0F172A]"
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
                   >
                     <PlusCircle className="h-3.5 w-3.5" /> Add Row
                   </button>
                 </div>
 
-                <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+                <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1">
                   {bulkRows.map((row, idx) => (
                     <div
                       key={row.key}
-                      className="rounded-xl border border-slate-900/10 bg-slate-50/70 p-3 space-y-2"
+                      className="space-y-2 rounded-[4px] border border-[#E5DFD3] bg-white p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
                           <img
                             src={row.imageUrl || "/images/prod-oud-elixir.webp"}
                             alt={`Row ${idx + 1}`}
-                            className="h-11 w-11 shrink-0 rounded-lg border border-black/10 bg-white object-cover"
+                            className="h-11 w-11 shrink-0 rounded-[4px] border border-[#E5DFD3] bg-[#F4EFE4] object-cover"
                           />
-                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:border-[#0F172A]">
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1 text-[10px] font-bold text-[#121212] hover:border-[#121212]">
                             <ImagePlus className="h-3 w-3" />
                             {row.uploading ? "Uploading..." : "Upload Photo"}
                             <input
@@ -938,13 +1038,16 @@ export default function CrmStockPage() {
                               accept="image/*"
                               disabled={row.uploading}
                               onChange={(e) => {
-                                void handleBulkPhotoUpload(row.key, e.target.files?.[0]);
+                                void handleBulkPhotoUpload(
+                                  row.key,
+                                  e.target.files?.[0]
+                                );
                                 e.target.value = "";
                               }}
                               className="hidden"
                             />
                           </label>
-                          <span className="text-[10px] font-bold text-neutral-400">
+                          <span className="text-[10px] font-bold text-[#666666]">
                             #{idx + 1}
                           </span>
                         </div>
@@ -957,12 +1060,12 @@ export default function CrmStockPage() {
                                 {
                                   ...row,
                                   key: `row-${Date.now()}-${prev.length}`,
-                                  sku: `${row.sku}-C${prev.length + 1}`,
+                                  skuPrefix: `${row.skuPrefix}-C${prev.length + 1}`,
                                 },
                               ])
                             }
                             title="Duplicate row"
-                            className="rounded p-1 text-neutral-600 hover:bg-white hover:text-black"
+                            className="rounded p-1 text-[#666666] hover:bg-[#F9F6F0] hover:text-[#121212]"
                           >
                             <Copy className="h-3.5 w-3.5" />
                           </button>
@@ -975,7 +1078,7 @@ export default function CrmStockPage() {
                                 )
                               }
                               title="Remove row"
-                              className="rounded p-1 text-red-500 hover:bg-red-50"
+                              className="rounded p-1 text-[#B91C1C] hover:bg-[#B91C1C]/10"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -983,7 +1086,7 @@ export default function CrmStockPage() {
                         </div>
                       </div>
 
-                      <div className="grid gap-2 sm:grid-cols-3">
+                      <div className="grid gap-2 sm:grid-cols-4">
                         <input
                           required
                           value={row.name}
@@ -997,21 +1100,7 @@ export default function CrmStockPage() {
                             )
                           }
                           placeholder="Fragrance Name *"
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          value={row.brand}
-                          onChange={(e) =>
-                            setBulkRows((prev) =>
-                              prev.map((it) =>
-                                it.key === row.key
-                                  ? { ...it, brand: e.target.value }
-                                  : it
-                              )
-                            )
-                          }
-                          placeholder="Brand"
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs sm:col-span-2"
                         />
                         <select
                           value={row.category}
@@ -1024,7 +1113,7 @@ export default function CrmStockPage() {
                               )
                             )
                           }
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
                         >
                           {CATEGORIES.map((c) => (
                             <option key={c} value={c}>
@@ -1032,70 +1121,88 @@ export default function CrmStockPage() {
                             </option>
                           ))}
                         </select>
+                        <input
+                          required
+                          type="number"
+                          min={0}
+                          value={row.stockMl}
+                          onChange={(e) =>
+                            setBulkRows((prev) =>
+                              prev.map((it) =>
+                                it.key === row.key
+                                  ? { ...it, stockMl: e.target.value }
+                                  : it
+                              )
+                            )
+                          }
+                          placeholder="Stock Pool (ml)"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs font-bold"
+                        />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <input
                           required
-                          value={row.mlSize}
+                          type="number"
+                          value={row.price3ml}
                           onChange={(e) =>
                             setBulkRows((prev) =>
                               prev.map((it) =>
                                 it.key === row.key
-                                  ? { ...it, mlSize: e.target.value }
+                                  ? { ...it, price3ml: e.target.value }
                                   : it
                               )
                             )
                           }
-                          placeholder="Size (50ml)"
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                          placeholder="3ml ₹"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
                         />
                         <input
                           required
                           type="number"
-                          value={row.price}
+                          value={row.price6ml}
                           onChange={(e) =>
                             setBulkRows((prev) =>
                               prev.map((it) =>
                                 it.key === row.key
-                                  ? { ...it, price: e.target.value }
+                                  ? { ...it, price6ml: e.target.value }
                                   : it
                               )
                             )
                           }
-                          placeholder="Price ₹"
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                          placeholder="6ml ₹"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
                         />
                         <input
                           required
                           type="number"
-                          value={row.stock}
+                          value={row.price12ml}
                           onChange={(e) =>
                             setBulkRows((prev) =>
                               prev.map((it) =>
                                 it.key === row.key
-                                  ? { ...it, stock: e.target.value }
+                                  ? { ...it, price12ml: e.target.value }
                                   : it
                               )
                             )
                           }
-                          placeholder="Stock"
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                          placeholder="12ml ₹"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
                         />
                         <input
                           required
-                          value={row.sku}
+                          value={row.skuPrefix}
                           onChange={(e) =>
                             setBulkRows((prev) =>
                               prev.map((it) =>
                                 it.key === row.key
-                                  ? { ...it, sku: e.target.value }
+                                  ? { ...it, skuPrefix: e.target.value }
                                   : it
                               )
                             )
                           }
-                          placeholder="SKU *"
-                          className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs"
+                          placeholder="SKU Prefix *"
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 font-mono text-xs"
                         />
                       </div>
                     </div>
@@ -1105,10 +1212,10 @@ export default function CrmStockPage() {
                 <button
                   type="submit"
                   disabled={saving || bulkRows.some((r) => r.uploading)}
-                  className="w-full rounded-lg bg-linear-to-r from-[#0F172A] to-[#2C122B] py-3 font-bold uppercase tracking-wider text-white hover:opacity-95 disabled:opacity-50"
+                  className="w-full rounded-[4px] bg-[#121212] py-3 font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-50"
                 >
                   {saving
-                    ? "Saving Batch to Supabase..."
+                    ? "Saving Batch..."
                     : `Save All ${bulkRows.filter((r) => r.name.trim()).length || bulkRows.length} Products`}
                 </button>
               </form>

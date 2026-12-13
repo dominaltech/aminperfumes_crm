@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     (data ?? []).map((p) => {
       const variants = ((p.variants ?? []) as Array<Record<string, unknown>>)
+        .filter((v) => v.isActive !== false)
         .slice()
         .sort((a, b) => Number(a.pricePaise ?? 0) - Number(b.pricePaise ?? 0));
       return {
@@ -52,6 +53,8 @@ export async function GET(req: NextRequest) {
         concentration: p.concentration,
         description: p.description,
         images: p.images ?? [],
+        stockMl: Number(p.stockMl ?? 0),
+        lowStockMlThreshold: Number(p.lowStockMlThreshold ?? 30),
         isActive: p.isActive,
         isFeatured: p.isFeatured,
         variants: variants.map((v) => ({
@@ -68,6 +71,7 @@ export async function GET(req: NextRequest) {
           stock: v.stock,
           sku: v.sku,
           lowStockThreshold: v.lowStockThreshold,
+          isActive: v.isActive !== false,
         })),
       };
     })

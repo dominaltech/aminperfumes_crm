@@ -51,6 +51,7 @@ export interface ProductVariant {
   stock: number;
   sku: string;
   lowStockThreshold: number;
+  isActive?: boolean;
 }
 
 export interface Product {
@@ -63,6 +64,8 @@ export interface Product {
   concentration?: string;
   description?: string;
   images: string[];
+  stockMl: number;
+  lowStockMlThreshold: number;
   isActive: boolean;
   isFeatured?: boolean;
   variants: ProductVariant[];

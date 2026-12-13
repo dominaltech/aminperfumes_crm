@@ -29,6 +29,7 @@ export async function PATCH(
     brand?: string;
     category?: string;
     isActive?: boolean;
+    stockMl?: number;
     images?: string[];
     variants?: Array<{
       id?: string;
@@ -52,6 +53,17 @@ export async function PATCH(
   const { error } = await sb.from("Product").update(patch).eq("id", id);
   if (error) {
     return NextResponse.json({ message: error.message }, { status: 400 });
+  }
+
+  if (typeof body.stockMl === "number" && Number.isFinite(body.stockMl)) {
+    const cleanMl = Math.max(0, Math.floor(body.stockMl));
+    await sb.rpc("adjust_product_ml_stock_tx", {
+      p_product_id: id,
+      p_amount_ml: cleanMl,
+      p_mode: "SET",
+      p_user_id: auth.sub,
+      p_note: `Stock edited to ${cleanMl} ml`,
+    });
   }
 
   if (body.variants && (auth.role === "ADMIN" || permissions.canViewPrices)) {

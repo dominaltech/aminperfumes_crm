@@ -1,21 +1,22 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
   Minus,
   Phone,
   Plus,
-  ReceiptText,
   Search,
   StickyNote,
   User,
   UserPlus,
   X,
 } from "lucide-react";
+import { PosIcon, ReceiptLongIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { ThermalReceiptModal } from "@/components/ThermalReceiptModal";
-import { formatINR } from "@/lib/format";
+import { formatINR, parseMlAmount, toTitleCaseName } from "@/lib/format";
 import { OfflineBillRecord, OfflinePaymentMode } from "@/lib/types";
 
 const CATEGORIES = [
@@ -28,22 +29,6 @@ const CATEGORIES = [
   "Bakhoor",
   "Gift Sets",
 ];
-
-function perfumeCardWash(category: string): string {
-  switch (category) {
-    case "Oud":
-    case "Bakhoor":
-      return "bg-[radial-gradient(circle_at_95%_5%,rgba(43,29,22,0.06),transparent_55%)]";
-    case "Attar":
-      return "bg-[radial-gradient(circle_at_95%_5%,rgba(120,74,18,0.06),transparent_55%)]";
-    case "Men":
-      return "bg-[radial-gradient(circle_at_95%_5%,rgba(15,23,42,0.06),transparent_55%)]";
-    case "Women":
-      return "bg-[radial-gradient(circle_at_95%_5%,rgba(76,29,36,0.06),transparent_55%)]";
-    default:
-      return "bg-[radial-gradient(circle_at_95%_5%,rgba(10,10,11,0.04),transparent_55%)]";
-  }
-}
 
 export default function CrmBillingPage() {
   const {
@@ -80,14 +65,29 @@ export default function CrmBillingPage() {
 
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
+  const [productDropdownOpen, setProductDropdownOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receiptBill, setReceiptBill] = useState<OfflineBillRecord | null>(
     null
   );
   const [quickCustSaving, setQuickCustSaving] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
 
   const canDiscount = isAdmin || permissions.canApplyDiscounts;
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setProductDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
 
   const filtered = products
     .filter((p) => p.isActive)
@@ -98,6 +98,7 @@ export default function CrmBillingPage() {
         return (
           p.name.toLowerCase().includes(q) ||
           p.category.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q) ||
           p.variants.some((v) => v.sku.toLowerCase().includes(q))
         );
       }
@@ -116,7 +117,7 @@ export default function CrmBillingPage() {
     setQuickCustSaving(true);
     try {
       await createCustomer({
-        name: customerName.trim(),
+        name: toTitleCaseName(customerName.trim()),
         phone: cleanPhoneDigits,
       });
     } catch (err) {
@@ -132,6 +133,8 @@ export default function CrmBillingPage() {
     try {
       const created = await saveAndCreateBill();
       setCheckoutOpen(false);
+      setProductDropdownOpen(false);
+      setQuery("");
       setReceiptBill(created);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save bill");
@@ -140,22 +143,25 @@ export default function CrmBillingPage() {
     }
   };
 
+  const showDropdown =
+    productDropdownOpen || query.trim().length > 0 || category !== "All";
+
   return (
     <div className="space-y-4 pb-28">
-      {/* Quick Counter Bill Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-white/90 px-4 py-2.5 shadow-xs backdrop-blur-xs">
+      {/* Quick Counter Bill Header - Flutter Ivory/Obsidian style */}
+      <div className="amin-card flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F172A] text-[#E7CF9B]">
-            <ReceiptText className="h-4 w-4" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-[4px] bg-[#121212] text-[#D4AF37]">
+            <PosIcon className="h-4.5 w-4.5" />
           </span>
           <div>
-            <h1 className="font-serif text-base font-bold text-[#0F172A]">
-              Counter Billing POS
+            <h1 className="font-serif text-base font-bold text-[#121212]">
+              Counter Billing
             </h1>
-            <p className="text-[11px] text-neutral-500">
+            <p className="text-[11px] text-[#666666]">
               {cart.length > 0
                 ? `${cart.reduce((s, c) => s + c.qty, 0)} item(s) in current bill`
-                : "Tap any perfume size below to add to bill"}
+                : "Enter customer details & search perfume to add to bill"}
             </p>
           </div>
         </div>
@@ -165,18 +171,21 @@ export default function CrmBillingPage() {
               type="button"
               onClick={() => {
                 clearBillDraft();
-                showToast("Cleared draft for a new bill");
+                setQuery("");
+                setCategory("All");
+                setProductDropdownOpen(false);
+                showToast("Started a fresh bill");
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-[#0F172A] hover:border-[#0F172A]"
+              className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-1.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
             >
-              <Plus className="h-3.5 w-3.5" /> Start New Bill
+              <Plus className="h-3.5 w-3.5" /> New Bill
             </button>
           )}
           {cart.length > 0 && (
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-linear-to-r from-[#0F172A] to-[#2C122B] px-3.5 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#121212] px-3.5 py-1.5 text-[11px] font-bold text-[#D4AF37] hover:bg-neutral-800"
             >
               Checkout {showPrices ? formatINR(cartTotal) : ""}
             </button>
@@ -184,29 +193,33 @@ export default function CrmBillingPage() {
         </div>
       </div>
 
-      {/* Top Customer Lookup + Search Card */}
-      <section className="rounded-xl border border-slate-900/10 bg-white/95 p-4 shadow-xs space-y-3">
+      {/* Customer Lookup + Search Card */}
+      <section
+        ref={searchBoxRef}
+        className="amin-card relative space-y-3 p-4"
+      >
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="relative">
-            <Phone className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
+            <Phone className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
             <input
               type="tel"
               inputMode="numeric"
               value={customerPhone}
               onChange={(e) => updateCustomerPhone(e.target.value)}
-              placeholder="Customer Phone (10 digits or blank for Walk-in)"
-              className="w-full rounded-lg border border-black/15 bg-white py-2 pl-9 pr-3 text-xs text-[#0A0A0B] outline-none focus:border-black"
+              placeholder="Customer Phone (10 digits or blank)"
+              className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
             />
           </div>
           <div className="relative flex gap-2">
             <div className="relative flex-1">
-              <User className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
+              <User className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
               <input
                 type="text"
+                autoCapitalize="words"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Customer Name (auto-fills on 10 digits)"
-                className="w-full rounded-lg border border-black/15 bg-white py-2 pl-9 pr-3 text-xs text-[#0A0A0B] outline-none focus:border-black"
+                onChange={(e) => setCustomerName(toTitleCaseName(e.target.value))}
+                placeholder="Customer Name"
+                className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
               />
             </div>
             {canQuickSaveCustomer && (
@@ -214,7 +227,7 @@ export default function CrmBillingPage() {
                 type="button"
                 disabled={quickCustSaving}
                 onClick={() => void handleQuickCreateCustomer()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0A0A0B] px-3 py-2 text-[11px] font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[#121212] px-3 py-2 text-[11px] font-bold text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-50"
                 title="Save New Customer"
               >
                 <UserPlus className="h-3.5 w-3.5" /> Save
@@ -224,116 +237,269 @@ export default function CrmBillingPage() {
         </div>
 
         {matchedCustomer && (
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-900">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <div className="flex items-center gap-2 rounded-[4px] border border-[#157A4F]/30 bg-[#157A4F]/10 px-3 py-2 text-[11px] font-semibold text-[#157A4F]">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#157A4F]" />
             <span>
               Customer: {matchedCustomer.name} &middot;{" "}
               {matchedCustomer.visitsCount} visits
               {showTotalSales && matchedCustomer.totalSpend != null
-                ? ` &middot; Spend ${formatINR(matchedCustomer.totalSpend)}`
+                ? ` · Spend ${formatINR(matchedCustomer.totalSpend)}`
                 : ""}
             </span>
           </div>
         )}
 
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search perfume, attar, or SKU..."
-            className="w-full rounded-lg border border-black/15 bg-white py-2 pl-9 pr-3 text-xs text-[#0A0A0B] outline-none focus:border-black"
-          />
+        {/* Perfume Search Input */}
+        <div className="relative flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
+            <input
+              value={query}
+              onFocus={() => setProductDropdownOpen(true)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setProductDropdownOpen(true);
+              }}
+              placeholder="Search perfume, attar, or SKU to select..."
+              className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-9 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
+            />
+            {showDropdown && (
+              <button
+                type="button"
+                aria-label="Close product dropdown"
+                onClick={() => {
+                  setProductDropdownOpen(false);
+                  setQuery("");
+                  setCategory("All");
+                }}
+                className="absolute right-2.5 top-2 rounded p-0.5 text-[#666666] hover:text-[#121212]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setProductDropdownOpen((prev) => !prev)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
+          >
+            Browse
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${
+                showDropdown ? "rotate-180" : ""
+              }`}
+            />
+          </button>
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {/* Category Filter Pills (shown cleanly when dropdown open or interactive) */}
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
           {CATEGORIES.map((c) => (
             <button
               key={c}
               type="button"
-              onClick={() => setCategory(c)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-[11px] font-semibold transition-colors ${
+              onClick={() => {
+                setCategory(c);
+                if (c !== "All") {
+                  setProductDropdownOpen(true);
+                }
+              }}
+              className={`shrink-0 rounded-[4px] border px-3 py-1 text-[11px] font-semibold transition-colors ${
                 category === c
-                  ? "bg-[#0A0A0B] text-white"
-                  : "border border-black/15 bg-white text-neutral-700 hover:border-black"
+                  ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                  : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212] hover:text-[#121212]"
               }`}
             >
               {c}
             </button>
           ))}
         </div>
+
+        {/* Searchable Product Dropdown with Images */}
+        {showDropdown && (
+          <div className="max-h-96 overflow-y-auto rounded-[4px] border border-[#C5A059]/45 bg-white shadow-xl divide-y divide-[#E5DFD3]">
+            {filtered.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#666666]">
+                No matching active fragrances found. Adjust search or add stock
+                in Stock tab.
+              </div>
+            ) : (
+              filtered.map((product) => {
+                const cartUsedMl = cart
+                  .filter((c) => c.productId === product.id)
+                  .reduce(
+                    (sum, c) => sum + c.qty * parseMlAmount(c.mlSize),
+                    0
+                  );
+                const remainingMl = Math.max(
+                  0,
+                  (product.stockMl ?? 0) - cartUsedMl
+                );
+                const activeVariants = product.variants.filter(
+                  (v) => v.isActive !== false
+                );
+
+                return (
+                  <div
+                    key={product.id}
+                    className="flex flex-col gap-2.5 p-3 hover:bg-[#F9F6F0]/70 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={product.images[0] || "/images/prod-oud-elixir.webp"}
+                        alt={product.name}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = "/images/prod-oud-elixir.webp";
+                        }}
+                        className="h-12 w-12 shrink-0 rounded-[4px] border border-[#E5DFD3] bg-[#F4EFE4] object-cover"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
+                          {product.category} &middot; {product.brand}
+                        </p>
+                        <p className="truncate font-serif text-sm font-bold text-[#121212]">
+                          {product.name}
+                        </p>
+                        <p
+                          className={`text-[11px] font-semibold ${
+                            remainingMl <= (product.lowStockMlThreshold ?? 50)
+                              ? "text-[#B45309]"
+                              : "text-[#157A4F]"
+                          }`}
+                        >
+                          {remainingMl} ml left
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeVariants.map((v) => {
+                        const mlVal = parseMlAmount(v.mlSize);
+                        const inQty =
+                          cart.find((c) => c.variantId === v.id)?.qty ?? 0;
+                        const soldOut = remainingMl < mlVal;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            disabled={soldOut}
+                            onClick={() => addItemToBill(product, v)}
+                            className={`rounded-[4px] border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                              soldOut
+                                ? "border-[#B91C1C]/30 bg-[#B91C1C]/10 text-[#B91C1C]"
+                                : inQty > 0
+                                ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                                : "border-[#E5DFD3] bg-[#F9F6F0] text-[#121212] hover:border-[#C5A059]"
+                            }`}
+                          >
+                            {soldOut
+                              ? `${v.mlSize} (Out)`
+                              : showPrices
+                              ? `${v.mlSize} · ${formatINR(v.price)}${
+                                  inQty > 0 ? ` ×${inQty}` : ""
+                                }`
+                              : `${v.mlSize}${inQty > 0 ? ` ×${inQty}` : ""}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </section>
 
-      {/* Product Grid */}
-      {filtered.length === 0 ? (
-        <div className="rounded-xl border border-black/10 bg-white p-10 text-center text-xs text-neutral-500">
-          No matching active fragrances found. Adjust filters or add items in Stock.
-        </div>
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2">
-          {filtered.map((product) => (
-            <div
-              key={product.id}
-              className={`flex gap-3 rounded-xl border border-black/10 bg-white p-3.5 shadow-xs ${perfumeCardWash(
-                product.category
-              )}`}
-            >
-              <img
-                src={product.images[0] || "/images/prod-oud-elixir.webp"}
-                alt={product.name}
-                className="h-16 w-16 shrink-0 rounded-lg border border-black/10 bg-neutral-50 object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                  {product.category} &middot; {product.brand}
-                </p>
-                <h2 className="truncate font-serif text-base font-bold text-[#0A0A0B]">
-                  {product.name}
-                </h2>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {product.variants.map((v) => {
-                    const inQty =
-                      cart.find((c) => c.variantId === v.id)?.qty ?? 0;
-                    const soldOut = v.stock <= 0;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        disabled={soldOut}
-                        onClick={() => addItemToBill(product, v)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                          soldOut
-                            ? "border-red-200 bg-red-50 text-red-600"
-                            : inQty > 0
-                            ? "border-[#0A0A0B] bg-[#0A0A0B] text-white"
-                            : "border-black/15 bg-white text-[#0A0A0B] hover:border-black"
-                        }`}
-                      >
-                        {soldOut
-                          ? `${v.mlSize} (Out)`
-                          : showPrices
-                          ? `${v.mlSize} · ${formatINR(v.price)} (${v.stock})${
-                              inQty > 0 ? ` x${inQty}` : ""
-                            }`
-                          : `${v.mlSize} · Stock ${v.stock}${
-                              inQty > 0 ? ` x${inQty}` : ""
-                            }`}
-                      </button>
-                    );
-                  })}
+      {/* Clean Blank State OR Active Bill Cart Items */}
+      {cart.length > 0 ? (
+        <section className="amin-card p-4 space-y-2.5">
+          <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-2">
+            <h2 className="font-serif text-sm font-bold text-[#121212]">
+              Current Bill Items
+            </h2>
+            <span className="text-[11px] font-semibold text-[#666666]">
+              {cart.reduce((s, c) => s + c.qty * parseMlAmount(c.mlSize), 0)} ml
+              total
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#E5DFD3]">
+            {cart.map((item) => (
+              <div
+                key={item.variantId}
+                className="flex items-center justify-between gap-3 py-2.5 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-serif font-bold text-[#121212]">
+                    {item.productName}
+                  </p>
+                  <p className="text-[11px] text-[#666666]">
+                    {item.mlSize}
+                    {showPrices ? ` · ${formatINR(item.unitPrice)}` : ""}
+                  </p>
                 </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    onClick={() => updateCartQty(item.variantId, item.qty - 1)}
+                    className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 text-[#121212] hover:border-[#121212]"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-6 text-center font-bold text-[#121212]">
+                    {item.qty}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    onClick={() => updateCartQty(item.variantId, item.qty + 1)}
+                    className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 text-[#121212] hover:border-[#121212]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <span className="w-20 text-right font-bold text-[#121212]">
+                  {showPrices
+                    ? formatINR((item.unitPrice ?? 0) * item.qty)
+                    : "Hidden"}
+                </span>
               </div>
+            ))}
+          </div>
+        </section>
+      ) : (
+        !showDropdown && (
+          <div className="amin-card px-6 py-12 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[#C5A059]/30 bg-[#F4EFE4] text-[#9C7A38]">
+              <Search className="h-5 w-5" />
             </div>
-          ))}
-        </div>
+            <p className="font-serif text-base font-bold text-[#121212]">
+              Ready for a New Bill
+            </p>
+            <p className="mx-auto mt-1 max-w-md text-xs text-[#666666]">
+              Tap the search bar above or select a category to browse fragrances
+              and pick 3ml, 6ml, or 12ml bottles.
+            </p>
+            <button
+              type="button"
+              onClick={() => setProductDropdownOpen(true)}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-[4px] bg-[#121212] px-4 py-2 text-xs font-bold text-[#D4AF37] hover:bg-neutral-800"
+            >
+              <Search className="h-3.5 w-3.5" /> Search Perfumes
+            </button>
+          </div>
+        )
       )}
 
-      {/* Sticky Bottom Summary Bar */}
+      {/* Sticky Obsidian Bottom Summary Bar (Flutter BillingScreen) */}
       {cart.length > 0 && (
-        <div className="no-print fixed bottom-16 left-0 right-0 z-20 border-t border-black/15 bg-[#0A0A0B] px-4 py-3 text-white shadow-2xl lg:bottom-0">
+        <div className="no-print fixed bottom-16 left-0 right-0 z-20 border-t border-[#C5A059]/30 bg-[#121212] px-4 py-3 text-white shadow-2xl lg:bottom-0">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
             <div>
-              <p className="text-[11px] text-neutral-300">
+              <p className="text-[11px] text-[#C5A059]">
                 {cart.reduce((s, i) => s + i.qty, 0)} item(s) in current bill
               </p>
               <p className="text-lg font-extrabold text-[#D4AF37]">
@@ -343,27 +509,27 @@ export default function CrmBillingPage() {
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#0A0A0B] hover:bg-neutral-200"
+              className="inline-flex items-center gap-2 rounded-[4px] bg-[#D4AF37] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#121212] hover:bg-[#C5A059]"
             >
-              <ReceiptText className="h-4 w-4" /> Review &amp; Print
+              <ReceiptLongIcon className="h-4 w-4" /> Review &amp; Print
             </button>
           </div>
         </div>
       )}
 
-      {/* Checkout Modal */}
+      {/* Counter Bill Checkout Sheet */}
       {checkoutOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-5 text-[#0A0A0B] shadow-2xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-black/10 pb-3">
-              <h2 className="font-serif text-xl font-bold">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[8px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-[#121212] shadow-2xl sm:rounded-[4px]">
+            <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3">
+              <h2 className="font-serif text-xl font-bold text-[#121212]">
                 Counter Bill Checkout
               </h2>
               <button
                 type="button"
                 onClick={() => setCheckoutOpen(false)}
                 aria-label="Close checkout"
-                className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100 hover:text-black"
+                className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -373,11 +539,11 @@ export default function CrmBillingPage() {
               {cart.map((item) => (
                 <div
                   key={item.variantId}
-                  className="flex items-center justify-between rounded-lg border border-black/10 bg-neutral-50 p-2.5 text-xs"
+                  className="flex items-center justify-between rounded-[4px] border border-[#E5DFD3] bg-white p-2.5 text-xs"
                 >
                   <div className="min-w-0 flex-1 pr-2">
                     <p className="truncate font-bold">{item.productName}</p>
-                    <p className="text-[11px] text-neutral-500">
+                    <p className="text-[11px] text-[#666666]">
                       {item.mlSize}
                       {showPrices ? ` · ${formatINR(item.unitPrice)}` : ""}
                     </p>
@@ -386,23 +552,17 @@ export default function CrmBillingPage() {
                     <button
                       type="button"
                       aria-label="Decrease quantity"
-                      onClick={() =>
-                        updateCartQty(item.variantId, item.qty - 1)
-                      }
-                      className="rounded border border-black/15 bg-white p-1 hover:border-black"
+                      onClick={() => updateCartQty(item.variantId, item.qty - 1)}
+                      className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 hover:border-[#121212]"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
-                    <span className="w-5 text-center font-bold">
-                      {item.qty}
-                    </span>
+                    <span className="w-5 text-center font-bold">{item.qty}</span>
                     <button
                       type="button"
                       aria-label="Increase quantity"
-                      onClick={() =>
-                        updateCartQty(item.variantId, item.qty + 1)
-                      }
-                      className="rounded border border-black/15 bg-white p-1 hover:border-black"
+                      onClick={() => updateCartQty(item.variantId, item.qty + 1)}
+                      className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 hover:border-[#121212]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -416,9 +576,9 @@ export default function CrmBillingPage() {
               ))}
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-4 border-y border-black/10 py-3 text-xs">
+            <div className="mt-4 flex items-center justify-between gap-4 border-y border-[#E5DFD3] py-3 text-xs">
               <div className="flex-1">
-                <label className="font-semibold text-neutral-700">
+                <label className="font-semibold text-[#121212]">
                   {canDiscount ? "Discount (₹)" : "Discount (Restricted)"}
                 </label>
                 <input
@@ -428,19 +588,19 @@ export default function CrmBillingPage() {
                   value={discount || ""}
                   onChange={(e) => setDiscount(Number(e.target.value) || 0)}
                   placeholder="0"
-                  className="mt-1 w-full rounded-lg border border-black/15 px-3 py-1.5 text-sm disabled:bg-neutral-100"
+                  className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
                 />
               </div>
               <div className="text-right">
-                <p className="text-[11px] text-neutral-500">Grand Total</p>
-                <p className="text-xl font-extrabold text-[#0A0A0B]">
+                <p className="text-[11px] text-[#666666]">Grand Total</p>
+                <p className="text-xl font-extrabold text-[#121212]">
                   {showPrices ? formatINR(cartTotal) : "Price Hidden"}
                 </p>
               </div>
             </div>
 
             <div className="mt-3">
-              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600">
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#666666]">
                 <StickyNote className="h-3.5 w-3.5" /> Bill Note (optional)
               </label>
               <input
@@ -448,12 +608,12 @@ export default function CrmBillingPage() {
                 value={billNote}
                 onChange={(e) => setBillNote(e.target.value)}
                 placeholder="Gift wrap, VIP request, courier note..."
-                className="mt-1 w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-xs outline-none focus:border-black"
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-xs outline-none focus:border-[#C5A059]"
               />
             </div>
 
             <div className="mt-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
                 Payment Mode
               </p>
               <div className="mt-2 grid grid-cols-4 gap-2 text-xs font-bold">
@@ -463,10 +623,10 @@ export default function CrmBillingPage() {
                       key={m}
                       type="button"
                       onClick={() => setPaymentMode(m)}
-                      className={`rounded-lg border py-2 transition-colors ${
+                      className={`rounded-[4px] border py-2 transition-colors ${
                         paymentMode === m
-                          ? "border-[#0A0A0B] bg-[#0A0A0B] text-white"
-                          : "border-black/15 bg-white text-neutral-700 hover:border-black"
+                          ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                          : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
                       }`}
                     >
                       {m}
@@ -486,7 +646,7 @@ export default function CrmBillingPage() {
                       onChange={(e) =>
                         setSplitCash(Number(e.target.value) || 0)
                       }
-                      className="mt-1 w-full rounded-lg border border-black/15 px-2.5 py-1.5"
+                      className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1.5"
                     />
                   </div>
                   <div>
@@ -498,7 +658,7 @@ export default function CrmBillingPage() {
                       onChange={(e) =>
                         setSplitUpi(Number(e.target.value) || 0)
                       }
-                      className="mt-1 w-full rounded-lg border border-black/15 px-2.5 py-1.5"
+                      className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1.5"
                     />
                   </div>
                 </div>
@@ -509,7 +669,7 @@ export default function CrmBillingPage() {
               type="button"
               disabled={saving}
               onClick={() => void handleCheckout()}
-              className="mt-5 w-full rounded-lg bg-[#0A0A0B] py-3.5 text-xs font-bold uppercase tracking-[0.16em] text-white hover:bg-neutral-800 disabled:opacity-60"
+              className="mt-5 w-full rounded-[4px] bg-[#121212] py-3.5 text-xs font-bold uppercase tracking-[0.16em] text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-60"
             >
               {saving
                 ? "Saving..."

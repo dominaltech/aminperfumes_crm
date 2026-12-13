@@ -1,6 +1,11 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { logAudit, rupeesToPaise } from "@/lib/server/permissions";
 
+export function parseMlNumber(mlSize: string): number {
+  const m = String(mlSize || "").match(/(\d+)/);
+  return m ? Math.max(1, parseInt(m[1], 10)) : 1;
+}
+
 export interface CreateProductInput {
   name: string;
   brand?: string;
@@ -9,12 +14,14 @@ export interface CreateProductInput {
   concentration?: string;
   description?: string;
   images?: string[];
+  stockMl?: number;
+  lowStockMlThreshold?: number;
   isActive?: boolean;
   variants: Array<{
     mlSize: string;
     price: number;
     mrp?: number | null;
-    stock: number;
+    stock?: number;
     sku: string;
     lowStockThreshold?: number;
   }>;
@@ -25,7 +32,9 @@ export async function createProductRecord(
   staffId: string,
   input: CreateProductInput,
   indexOffset = 0
-): Promise<{ ok: true; product: Record<string, unknown> } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; product: Record<string, unknown> } | { ok: false; error: string }
+> {
   const cleanName = input.name?.trim();
   if (!cleanName || !input.variants || input.variants.length === 0) {
     return {
@@ -46,6 +55,22 @@ export async function createProductRecord(
       ? input.images.filter((u) => typeof u === "string" && u.trim())
       : ["/images/prod-oud-elixir.webp"];
 
+  const poolMl =
+    input.stockMl !== undefined
+      ? Math.max(0, Math.floor(Number(input.stockMl) || 0))
+      : input.variants.reduce(
+          (sum, v) =>
+            sum +
+            Math.max(0, Math.floor(Number(v.stock || 0))) *
+              parseMlNumber(v.mlSize),
+          0
+        );
+
+  const lowThreshMl = Math.max(
+    6,
+    Math.floor(Number(input.lowStockMlThreshold ?? 30))
+  );
+
   const { data: prod, error: prodErr } = await sb
     .from("Product")
     .insert({
@@ -59,7 +84,12 @@ export async function createProductRecord(
       description:
         input.description?.trim() ||
         "Artisanal AMIN Perfumes fine fragrance crafted in small batches.",
-      images: cleanImages.length > 0 ? cleanImages : ["/images/prod-oud-elixir.webp"],
+      images:
+        cleanImages.length > 0
+          ? cleanImages
+          : ["/images/prod-oud-elixir.webp"],
+      stockMl: poolMl,
+      lowStockMlThreshold: lowThreshMl,
       isActive: input.isActive ?? true,
       isFeatured: false,
       isNewArrival: true,
@@ -71,7 +101,11 @@ export async function createProductRecord(
     return { ok: false, error: prodErr?.message || "Failed to create product" };
   }
 
+  let firstVariantId: string | null = null;
+
   for (const v of input.variants) {
+    const mlVal = parseMlNumber(v.mlSize);
+    const derivedBottles = Math.max(0, Math.floor(poolMl / mlVal));
     const { data: vRow, error: vErr } = await sb
       .from("Variant")
       .insert({
@@ -79,12 +113,13 @@ export async function createProductRecord(
         mlSize: v.mlSize.trim(),
         pricePaise: rupeesToPaise(Math.max(0, Number(v.price || 0))),
         mrpPaise: v.mrp ? rupeesToPaise(Math.max(0, Number(v.mrp))) : null,
-        stock: Math.max(0, Math.floor(Number(v.stock || 0))),
+        stock: derivedBottles,
         sku: v.sku.trim().toUpperCase(),
         lowStockThreshold: Math.max(
           1,
-          Math.floor(Number(v.lowStockThreshold || 6))
+          Math.floor(Number(v.lowStockThreshold || 5))
         ),
+        isActive: true,
       })
       .select("*")
       .single();
@@ -97,21 +132,24 @@ export async function createProductRecord(
       };
     }
 
-    if (vRow.stock > 0) {
-      await sb.from("StockLedger").insert({
-        variantId: vRow.id,
-        change: vRow.stock,
-        balanceAfter: vRow.stock,
-        reason: "MANUAL_ADJUST",
-        refId: `CRM-PROD-${Date.now().toString().slice(-4)}`,
-        userId: staffId,
-        note: "Initial product stock created from CRM",
-      });
-    }
+    if (!firstVariantId) firstVariantId = vRow.id;
+  }
+
+  if (poolMl > 0 && firstVariantId) {
+    await sb.from("StockLedger").insert({
+      variantId: firstVariantId,
+      change: poolMl,
+      balanceAfter: poolMl,
+      reason: "MANUAL_ADJUST",
+      refId: `CRM-PROD-${Date.now().toString().slice(-4)}`,
+      userId: staffId,
+      note: `Initial ML stock created (${poolMl} ml)`,
+    });
   }
 
   await logAudit(staffId, "CREATE_PRODUCT", "Product", prod.id, {
     name: prod.name,
+    stockMl: poolMl,
   });
 
   const { data: full } = await sb
@@ -122,4 +160,3 @@ export async function createProductRecord(
 
   return { ok: true, product: (full ?? prod) as Record<string, unknown> };
 }
-

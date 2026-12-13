@@ -1,38 +1,45 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #0a0a0b;
-  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --amin-obsidian: #121212;
+  --amin-jet: #0a0a0b;
+  --amin-ivory: #f9f6f0;
+  --amin-alabaster: #f4efe4;
+  --amin-gold: #c5a059;
+  --amin-champagne: #d4af37;
+  --amin-gold-deep: #9c7a38;
+  --amin-border: #e5dfd3;
+  --amin-text: #121212;
+  --amin-muted: #666666;
+  --amin-emerald: #157a4f;
+  --amin-amber: #b45309;
+  --amin-crimson: #b91c1c;
+  --font-display: Georgia, "Playfair Display", "Times New Roman", serif;
   --font-ui: "Montserrat", "Helvetica Neue", Arial, sans-serif;
 }
 
 body {
-  background-color: #ffffff;
-  color: #0a0a0b;
+  background-color: var(--amin-ivory);
+  color: var(--amin-text);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
-/* Clean crisp white canvas with luminous Midnight Navy, Deep Plum & Silver/Champagne aura washes */
+/* Warm Ivory Scaffold matching Flutter AminTheme */
 .crm-grid-bg {
-  background-color: #ffffff;
-  background-image:
-    radial-gradient(ellipse 72% 58% at 0% 0%, rgba(15, 23, 42, 0.17), transparent 68%),
-    radial-gradient(ellipse 68% 54% at 100% 2%, rgba(104, 34, 98, 0.18), transparent 66%),
-    radial-gradient(ellipse 58% 52% at 88% 55%, rgba(203, 213, 225, 0.28), transparent 68%),
-    radial-gradient(ellipse 66% 54% at 6% 96%, rgba(197, 160, 89, 0.2), transparent 68%),
-    radial-gradient(ellipse 60% 52% at 96% 100%, rgba(30, 41, 82, 0.15), transparent 68%);
-  background-attachment: fixed;
+  background-color: #f9f6f0;
 }
 
 .crm-hero-strip {
-  background-color: #0f172a;
-  background-image:
-    radial-gradient(circle at 86% 16%, rgba(215, 186, 125, 0.24), transparent 54%),
-    radial-gradient(circle at 14% 86%, rgba(108, 36, 102, 0.45), transparent 58%),
-    linear-gradient(135deg, #0b1120 0%, #161d3b 52%, #2c122b 100%);
+  background-color: #121212;
+  border: 1px solid rgba(197, 160, 89, 0.25);
+}
+
+.amin-card {
+  background-color: #ffffff;
+  border: 1px solid #e5dfd3;
+  border-radius: 4px;
 }
 
 @media print {

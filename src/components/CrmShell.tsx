@@ -3,22 +3,20 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  BarChart3,
-  Boxes,
-  Download,
-  LogOut,
-  Plus,
-  Printer,
-  ReceiptText,
-  RefreshCw,
-  Settings,
-  ShoppingBag,
-  Users,
-  WifiOff,
-} from "lucide-react";
+import { Download, Plus, Settings, WifiOff } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { CrmLoginForm } from "@/components/CrmLoginForm";
+import {
+  DashboardIcon,
+  GroupIcon,
+  InventoryIcon,
+  LogoutIcon,
+  PosIcon,
+  PrintIcon,
+  ReceiptLongIcon,
+  ShoppingBagIcon,
+  SyncIcon,
+} from "@/components/FlutterIcons";
 import { PwaInstallModal } from "@/components/PwaInstallModal";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 
@@ -53,8 +51,8 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
 
   if (!ready) {
     return (
-      <div className="crm-grid-bg flex min-h-screen items-center justify-center text-xs font-semibold uppercase tracking-[0.25em] text-[#0A0A0B]">
-        Checking CRM Session...
+      <div className="flex min-h-screen items-center justify-center bg-[#F9F6F0] text-xs font-bold uppercase tracking-[0.25em] text-[#121212]">
+        Loading CRM...
       </div>
     );
   }
@@ -62,12 +60,6 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
   if (!staffUser) {
     return <CrmLoginForm />;
   }
-
-  const navItems: Array<{
-    label: string;
-    href: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [];
 
   const canBill = isAdmin || permissions.canViewBills || staffUser.role === "HELPER";
 
@@ -81,95 +73,103 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     showToast("Ready for a new bill");
   };
 
+  const navItems: Array<{
+    label: string;
+    href: string;
+    Icon: React.ComponentType<{ className?: string; filled?: boolean }>;
+  }> = [];
+
   if (canBill) {
-    navItems.push({ label: "Billing", href: "/", icon: ReceiptText });
-    navItems.push({ label: "Bills", href: "/bills", icon: Printer });
-  }
-  if (isAdmin || permissions.canManageStock || permissions.canManageProducts) {
-    navItems.push({ label: "Stock", href: "/stock", icon: Boxes });
+    navItems.push({ label: "Billing", href: "/", Icon: PosIcon });
+    navItems.push({ label: "Bills", href: "/bills", Icon: ReceiptLongIcon });
   }
   if (isAdmin || permissions.canManageOrders) {
-    navItems.push({ label: "Orders", href: "/orders", icon: ShoppingBag });
+    navItems.push({ label: "Orders", href: "/orders", Icon: ShoppingBagIcon });
+  }
+  if (isAdmin || permissions.canManageStock || permissions.canManageProducts) {
+    navItems.push({ label: "Stock", href: "/stock", Icon: InventoryIcon });
   }
   if (isAdmin || permissions.canViewCustomers) {
-    navItems.push({ label: "Customers", href: "/customers", icon: Users });
+    navItems.push({ label: "Customers", href: "/customers", Icon: GroupIcon });
   }
   if (isAdmin || showAnalytics || showTotalSales) {
-    navItems.push({ label: "Dashboard", href: "/dashboard", icon: BarChart3 });
+    navItems.push({ label: "Dashboard", href: "/dashboard", Icon: DashboardIcon });
+  } else {
+    navItems.push({ label: "Printer", href: "/settings", Icon: PrintIcon });
   }
-  navItems.push({ label: "Settings", href: "/settings", icon: Settings });
 
-  // Keep mobile bottom navigation compact (at most 5 core tabs)
-  const mobileBottomItems = navItems.filter((item) =>
-    ["/", "/bills", "/stock", "/customers", "/settings"].includes(item.href)
-  ).slice(0, 5);
-  const mobileSubStripItems = navItems.filter(
-    (item) => !mobileBottomItems.some((m) => m.href === item.href)
-  );
+  // Exact Flutter Material NavigationBar up to 5 bottom destinations
+  const mobileBottomItems = navItems.slice(0, 5);
+  const mobileExtraItems = navItems.slice(5);
 
   return (
-    <div className="crm-grid-bg flex min-h-screen flex-col pb-20 text-[#0A0A0B] lg:pb-0">
-      {/* Floating Pill Header matching modern white/navy/plum/champagne aesthetic — zero overlaps */}
-      <header className="no-print sticky top-0 z-30 px-2 pt-2 sm:px-5 sm:pt-2.5">
-        <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-1.5 rounded-2xl border border-slate-900/10 bg-white/88 px-2.5 shadow-[0_8px_28px_rgba(15,23,42,0.06)] backdrop-blur-xl sm:h-14 sm:gap-2 sm:px-4 lg:rounded-full">
-          {/* Official Crown Emblem + Single-Line AMIN Brand (Desktop & Mobile unified) */}
-          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap sm:gap-2">
-            <Link
-              href="/"
-              className="flex shrink-0 items-center gap-1.5 text-[#0F172A]"
-              aria-label="AMIN Perfumes CRM Home"
-            >
-              <AminBrandLogo variant="mark" className="h-5 w-auto shrink-0 sm:h-7" />
-              <span className="font-serif text-sm font-bold tracking-[0.16em] text-[#0F172A] sm:text-lg sm:tracking-[0.2em]">
-                AMIN
-              </span>
-            </Link>
-            <span
-              title={`${staffUser.name} (${staffUser.role})`}
-              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider sm:px-2 sm:text-[9px] ${
-                isAdmin
-                  ? "bg-[#0F172A] text-[#E7CF9B]"
-                  : "border border-slate-300 bg-slate-100/90 text-[#0F172A]"
-              }`}
-            >
-              {staffUser.role}
-            </span>
-          </div>
+    <div className="flex min-h-screen flex-col bg-[#F9F6F0] pb-20 text-[#121212] lg:pb-6">
+      {/* Exact Flutter Obsidian/Jet AppBar (#0A0A0B) */}
+      <header className="no-print sticky top-0 z-30 w-full overflow-x-hidden bg-[#0A0A0B] text-white shadow-sm">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-4">
+          {/* AppBar Left: Official Emblem + AMIN CRM & Staff • Role */}
+          <Link href="/" className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:shrink-0">
+            <AminBrandLogo
+              variant="mark"
+              className="h-6 w-auto shrink-0 text-[#D4AF37] sm:h-7"
+              label="AMIN Perfumes CRM"
+            />
+            <div className="min-w-0 flex-1 leading-tight">
+              <p
+                className="truncate text-sm font-bold tracking-[0.14em] text-white sm:text-lg sm:tracking-[0.18em]"
+                style={{ fontFamily: "Georgia, 'Playfair Display', serif" }}
+              >
+                AMIN CRM
+              </p>
+              <p className="truncate text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[#D4AF37] sm:text-[10px] sm:tracking-[0.12em]">
+                {staffUser.name} &bull; {staffUser.role}
+              </p>
+            </div>
+          </Link>
 
-          {/* Desktop Navigation — flex-1 with clean non-overlapping pill links */}
-          <nav className="no-scrollbar hidden min-w-0 flex-1 items-center justify-center gap-0.5 overflow-x-auto px-2 lg:flex">
+          {/* Desktop Navigation Tabs (exact Flutter tabs inline on wide viewports) */}
+          <nav className="no-scrollbar hidden min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto px-2 lg:flex 2xl:justify-center">
             {navItems.map((item) => {
               const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider transition-colors xl:px-3 ${
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-2.5 py-1.5 text-[11px] font-semibold tracking-wide transition-colors xl:gap-1.5 xl:px-3 ${
                     active
-                      ? "bg-[#0F172A] text-white shadow-xs"
-                      : "text-neutral-700 hover:bg-slate-900/5 hover:text-[#0F172A]"
+                      ? "bg-[#D4AF37] text-[#121212]"
+                      : "text-white/80 hover:bg-white/10 hover:text-white"
                   }`}
                 >
-                  <item.icon className="h-3.5 w-3.5 shrink-0" />
+                  <item.Icon className="h-4 w-4" filled={active} />
                   <span>{item.label}</span>
                 </Link>
               );
             })}
+            <Link
+              href="/settings"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-[11px] font-semibold tracking-wider transition-colors ${
+                pathname.startsWith("/settings")
+                  ? "bg-[#D4AF37] text-[#121212]"
+                  : "text-white/80 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>Settings</span>
+            </Link>
           </nav>
 
-          {/* Right Controls: + New Bill, Install App, Offline Mode, Sync, Sign Out */}
-          <div className="flex shrink-0 items-center gap-1 whitespace-nowrap sm:gap-1.5">
+          {/* AppBar Right Actions: New Bill, Install App, Offline Toggle, Sync, Settings (mobile), Logout */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {canBill && (
               <button
                 type="button"
                 onClick={handleNewBill}
                 aria-label="New Bill"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-linear-to-r from-[#0F172A] to-[#2C122B] p-1.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-xs hover:opacity-95 sm:px-3 sm:py-1.5"
+                className="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[#D4AF37] px-2 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#121212] hover:opacity-90 sm:px-2.5"
               >
-                <Plus className="h-3.5 w-3.5 shrink-0 text-[#E7CF9B]" />
+                <Plus className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">New Bill</span>
               </button>
             )}
@@ -179,10 +179,11 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => void triggerNativeInstall()}
                 aria-label="Install CRM App"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-white p-1.5 text-[10px] font-bold uppercase tracking-wider text-[#0F172A] hover:border-[#0F172A] sm:px-2.5 sm:py-1.5"
+                title="Install CRM App"
+                className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-white/25 bg-white/5 p-1.5 text-[10px] font-semibold uppercase tracking-wider text-white hover:bg-white/15 sm:px-2"
               >
-                <Download className="h-3.5 w-3.5 shrink-0 text-[#7C5D23]" />
-                <span className="hidden xl:inline">Install App</span>
+                <Download className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <span className="hidden 2xl:inline">Install App</span>
               </button>
             )}
 
@@ -190,14 +191,14 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setOfflineQueueMode(!offlineQueueMode)}
               title="Toggle Offline Queue Mode"
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border p-1.5 text-[10px] font-semibold uppercase sm:px-2 sm:py-1.5 ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border p-1.5 text-[10px] font-bold uppercase sm:px-2 ${
                 offlineQueueMode
-                  ? "border-amber-500 bg-amber-50 text-amber-800"
-                  : "border-slate-300 bg-white text-neutral-700 hover:border-[#0F172A]"
+                  ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                  : "border-white/20 bg-white/5 text-white/85 hover:bg-white/15"
               }`}
             >
-              <WifiOff className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden xl:inline">
+              <WifiOff className="h-3.5 w-3.5" />
+              <span className="hidden 2xl:inline">
                 {offlineQueueMode ? "Offline" : "Live"}
               </span>
               {pendingOfflineCount > 0 ? ` (${pendingOfflineCount})` : ""}
@@ -206,14 +207,21 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => void refreshAll()}
-              aria-label="Sync with Supabase"
-              className="shrink-0 rounded-full border border-slate-300 bg-white p-1.5 text-neutral-700 hover:border-[#0F172A] hover:text-[#0F172A]"
-              title="Sync with Supabase"
+              aria-label="Sync Data"
+              title="Sync Live Data"
+              className="shrink-0 rounded-[4px] p-1 text-white/90 hover:bg-white/10 hover:text-[#D4AF37] sm:p-1.5"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
+              <SyncIcon className={`h-4.5 w-4.5 sm:h-5 sm:w-5 ${loading ? "animate-spin text-[#D4AF37]" : ""}`} />
             </button>
+
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              title="Settings"
+              className="shrink-0 rounded-[4px] p-1 text-white/90 hover:bg-white/10 hover:text-[#D4AF37] sm:p-1.5 lg:hidden"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
 
             <button
               type="button"
@@ -222,30 +230,28 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                 router.push("/login");
               }}
               aria-label="Sign Out"
-              className="shrink-0 rounded-full border border-slate-300 bg-white p-1.5 text-neutral-700 hover:border-red-500 hover:text-red-600"
               title="Sign Out"
+              className="shrink-0 rounded-[4px] p-1 text-white/90 hover:bg-white/10 hover:text-red-400 sm:p-1.5"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogoutIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
             </button>
           </div>
         </div>
 
-        {/* Mobile secondary strip for Orders & Dashboard so every section is 1-tap reachable */}
-        {mobileSubStripItems.length > 0 && (
-          <div className="mx-auto mt-1.5 flex max-w-7xl items-center gap-2 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/85 px-3 py-1.5 backdrop-blur-md lg:hidden">
-            {mobileSubStripItems.map((item) => {
+        {/* Mobile secondary row for extra tabs (e.g. Dashboard if >5 tabs) */}
+        {mobileExtraItems.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto border-t border-white/10 bg-[#121212] px-3 py-1.5 lg:hidden">
+            {mobileExtraItems.map((item) => {
               const active = pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider ${
-                    active
-                      ? "bg-[#0A0A0B] text-white"
-                      : "border border-black/10 bg-white text-neutral-700"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider ${
+                    active ? "bg-[#D4AF37] text-[#121212]" : "bg-white/10 text-white/85"
                   }`}
                 >
-                  <item.icon className="h-3 w-3" />
+                  <item.Icon className="h-3.5 w-3.5" filled={active} />
                   {item.label}
                 </Link>
               );
@@ -254,49 +260,34 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 p-3 sm:p-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 p-3.5 sm:p-5">
         {children}
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex h-16 items-center justify-around border-t border-slate-900/10 bg-white/95 backdrop-blur-md lg:hidden">
-        {canBill && (
-          <button
-            type="button"
-            onClick={handleNewBill}
-            aria-label="New Bill Mobile"
-            className="flex flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-bold text-[#0F172A]"
-          >
-            <span className="rounded-full bg-linear-to-r from-[#0F172A] to-[#2C122B] px-3 py-1 text-[#E7CF9B] shadow-xs">
-              <Plus className="h-4 w-4" />
-            </span>
-            <span>New Bill</span>
-          </button>
-        )}
-        {mobileBottomItems
-          .filter((item) => !(canBill && item.href === "/" && mobileBottomItems.length >= 5))
-          .map((item) => {
-            const active =
-              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-semibold ${
-                  active ? "text-[#0F172A]" : "text-neutral-500"
+      {/* Exact Flutter Material 3 Bottom NavigationBar */}
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex h-16 items-center justify-around border-t border-[#E5DFD3] bg-white lg:hidden">
+        {mobileBottomItems.map((item) => {
+          const active =
+            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] ${
+                active ? "font-bold text-[#121212]" : "font-medium text-[#666666]"
+              }`}
+            >
+              <span
+                className={`rounded-full px-4 py-1 transition-colors ${
+                  active ? "bg-[#D4AF37]/25 text-[#121212]" : ""
                 }`}
               >
-                <span
-                  className={`rounded-full px-3 py-1 transition-colors ${
-                    active ? "bg-[#0F172A] text-white" : ""
-                  }`}
-                >
-                  <item.icon className="h-4 w-4" />
-                </span>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+                <item.Icon className="h-5 w-5" filled={active} />
+              </span>
+              <span className="truncate">{item.label}</span>
+            </Link>
+          );
+        })}
       </nav>
 
       <PwaInstallModal

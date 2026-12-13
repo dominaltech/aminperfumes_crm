@@ -1,13 +1,22 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, Ban, Printer, RefreshCw, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Ban, RefreshCw, Search, Trash2 } from "lucide-react";
+import { PrintIcon, ReceiptLongIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { ThermalReceiptModal } from "@/components/ThermalReceiptModal";
 import { formatDateIST, formatINR } from "@/lib/format";
 import { OfflineBillRecord } from "@/lib/types";
 
-const FILTER_OPTIONS = ["ALL", "CASH", "UPI", "CARD", "SPLIT", "CANCELLED", "QUEUED"] as const;
+const FILTER_OPTIONS = [
+  "ALL",
+  "CASH",
+  "UPI",
+  "CARD",
+  "SPLIT",
+  "CANCELLED",
+  "QUEUED",
+] as const;
 
 export default function CrmBillsPage() {
   const {
@@ -62,38 +71,44 @@ export default function CrmBillsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="crm-hero-strip rounded-xl p-4 text-white">
-        <h1 className="font-serif text-2xl font-bold">Counter Bill History</h1>
-        <p className="text-xs text-neutral-300">
-          Real-time counter receipts synced with Supabase PostgreSQL
-        </p>
+    <div className="space-y-4 pb-10">
+      <div className="crm-hero-strip flex items-center gap-3 rounded-[4px] p-4 text-white">
+        <span className="flex h-10 w-10 items-center justify-center rounded-[4px] border border-[#C5A059]/30 bg-white/5 text-[#D4AF37]">
+          <ReceiptLongIcon className="h-5 w-5" />
+        </span>
+        <div>
+          <h1 className="font-serif text-xl font-bold text-white sm:text-2xl">
+            Counter Bill History
+          </h1>
+          <p className="text-xs text-[#C5A059]">
+            Real-time counter receipts &amp; automatic cloud sync
+          </p>
+        </div>
       </div>
 
       {pendingOfflineCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs">
-          <span className="font-semibold text-amber-900">
-            {pendingOfflineCount} offline bill(s) queued with UUID idempotency
-            keys.
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#B45309]/40 bg-[#B45309]/10 p-3.5 text-xs">
+          <span className="font-semibold text-[#B45309]">
+            {pendingOfflineCount} offline bill(s) waiting to sync.
           </span>
           <button
             type="button"
             onClick={() => void syncOfflineBills()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0A0A0B] px-3.5 py-2 font-bold uppercase text-white"
+            className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#121212] px-3.5 py-2 font-bold uppercase text-[#D4AF37]"
           >
-            <RefreshCw className="h-3.5 w-3.5" /> Sync All Now
+            <RefreshCw className="h-3.5 w-3.5" /> Sync Now
           </button>
         </div>
       )}
 
-      <div className="space-y-3 rounded-xl border border-black/10 bg-white p-3.5">
+      <div className="amin-card space-y-3 p-3.5">
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by Bill No, customer name, or phone..."
-            className="w-full rounded-lg border border-black/15 bg-white py-2 pl-9 pr-3 text-xs text-[#0A0A0B] outline-none focus:border-black"
+            className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
           />
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-0.5">
@@ -102,10 +117,10 @@ export default function CrmBillsPage() {
               key={f}
               type="button"
               onClick={() => setFilter(f)}
-              className={`shrink-0 rounded-full px-3 py-1 text-[10.5px] font-bold uppercase ${
+              className={`shrink-0 rounded-[4px] px-3 py-1 text-[10.5px] font-bold uppercase transition-colors ${
                 filter === f
-                  ? "bg-[#0A0A0B] text-white"
-                  : "border border-black/15 bg-white text-neutral-700 hover:border-black"
+                  ? "bg-[#121212] text-[#D4AF37]"
+                  : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
               }`}
             >
               {f}
@@ -115,37 +130,34 @@ export default function CrmBillsPage() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-black/10 bg-white p-10 text-center text-xs text-neutral-500">
+        <div className="amin-card p-10 text-center text-xs text-[#666666]">
           No counter bills match this view.
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((bill) => (
-            <div
-              key={bill.id}
-              className="rounded-xl border border-black/10 bg-white p-4 text-xs shadow-xs"
-            >
+            <div key={bill.id} className="amin-card p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-mono text-sm font-bold text-[#0A0A0B]">
+                  <p className="font-mono text-sm font-bold text-[#121212]">
                     {bill.billNo}
                   </p>
-                  <p className="text-[11px] text-neutral-500">
+                  <p className="text-[11px] text-[#666666]">
                     {bill.customerName} ({bill.customerPhone}) &middot;{" "}
                     {formatDateIST(bill.createdAt)}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
                   {bill.syncStatus === "PENDING" && (
-                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    <span className="rounded-[4px] bg-[#B45309]/15 px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
                       QUEUED
                     </span>
                   )}
                   <span
-                    className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    className={`rounded-[4px] px-2 py-0.5 text-[10px] font-bold uppercase ${
                       bill.status === "CANCELLED"
-                        ? "bg-red-50 text-red-700"
-                        : "bg-neutral-100 text-[#0A0A0B]"
+                        ? "bg-[#B91C1C]/10 text-[#B91C1C]"
+                        : "bg-[#F4EFE4] text-[#121212]"
                     }`}
                   >
                     {bill.status === "CANCELLED"
@@ -155,42 +167,42 @@ export default function CrmBillsPage() {
                 </div>
               </div>
 
-              <p className="mt-2 text-neutral-700">
+              <p className="mt-2 text-[#121212]">
                 {bill.items
-                  .map((i) => `${i.productName} (${i.mlSize}) x${i.qty}`)
+                  .map((i) => `${i.productName} (${i.mlSize}) ×${i.qty}`)
                   .join(", ")}
               </p>
 
               {bill.note && (
-                <p className="mt-1 text-[11px] italic text-neutral-500">
+                <p className="mt-1 text-[11px] italic text-[#666666]">
                   Note: {bill.note}
                 </p>
               )}
 
               {bill.syncError && (
-                <div className="mt-2 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
+                <div className="mt-2 flex items-center gap-2 rounded-[4px] border border-[#B91C1C]/30 bg-[#B91C1C]/10 px-2.5 py-1.5 text-[11px] text-[#B91C1C]">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   <span>Sync Error: {bill.syncError}</span>
                 </div>
               )}
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2.5">
-                <span className="text-base font-extrabold text-[#0A0A0B]">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DFD3] pt-2.5">
+                <span className="text-base font-extrabold text-[#121212]">
                   {showPrices ? formatINR(bill.total) : "Price Hidden"}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setReceiptBill(bill)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/15 px-3 py-1.5 font-semibold text-[#0A0A0B] hover:border-black"
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 font-semibold text-[#121212] hover:border-[#121212]"
                   >
-                    <Printer className="h-3.5 w-3.5" /> Reprint
+                    <PrintIcon className="h-3.5 w-3.5" /> Reprint
                   </button>
                   {bill.syncStatus === "PENDING" && (
                     <button
                       type="button"
                       onClick={() => discardQueuedBill(bill.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
+                      className="inline-flex items-center gap-1 rounded-[4px] border border-[#B91C1C]/30 px-3 py-1.5 font-semibold text-[#B91C1C] hover:bg-[#B91C1C]/10"
                     >
                       <Trash2 className="h-3.5 w-3.5" /> Discard
                     </button>
@@ -202,7 +214,7 @@ export default function CrmBillsPage() {
                         type="button"
                         disabled={cancellingId === bill.id}
                         onClick={() => void handleCancel(bill.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-[4px] border border-[#B91C1C]/30 px-3 py-1.5 font-semibold text-[#B91C1C] hover:bg-[#B91C1C]/10 disabled:opacity-50"
                       >
                         <Ban className="h-3.5 w-3.5" />{" "}
                         {cancellingId === bill.id ? "Cancelling..." : "Cancel"}

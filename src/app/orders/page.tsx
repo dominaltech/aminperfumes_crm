@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Eye, Lock, RefreshCw, Search, X } from "lucide-react";
+import { ShoppingBagIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { formatDateIST, formatINR } from "@/lib/format";
 import { OnlineOrderRecord } from "@/lib/types";
@@ -52,10 +53,12 @@ export default function CrmOrdersPage() {
 
   if (!isAdmin && !permissions.canManageOrders) {
     return (
-      <div className="rounded-xl border border-black/10 bg-white p-8 text-center text-xs">
-        <Lock className="mx-auto h-7 w-7 text-[#0A0A0B]" />
-        <p className="mt-2 font-serif text-xl font-bold">Orders Restricted</p>
-        <p className="mt-1 text-neutral-500">
+      <div className="amin-card p-8 text-center text-xs">
+        <Lock className="mx-auto h-7 w-7 text-[#121212]" />
+        <p className="mt-2 font-serif text-xl font-bold text-[#121212]">
+          Orders Restricted
+        </p>
+        <p className="mt-1 text-[#666666]">
           Online orders are hidden by Admin Settings.
         </p>
       </div>
@@ -63,33 +66,38 @@ export default function CrmOrdersPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="crm-hero-strip flex flex-wrap items-center justify-between gap-3 rounded-xl p-4 text-white">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
-            Live Storefront Orders
-          </p>
-          <p className="mt-0.5 text-xs text-neutral-300">
-            Synced directly from Supabase PostgreSQL
-          </p>
+    <div className="space-y-4 pb-10">
+      <div className="crm-hero-strip flex flex-wrap items-center justify-between gap-3 rounded-[4px] p-4 text-white">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-[4px] border border-[#C5A059]/30 bg-white/5 text-[#D4AF37]">
+            <ShoppingBagIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <h1 className="font-serif text-xl font-bold text-white sm:text-2xl">
+              Online Storefront Orders
+            </h1>
+            <p className="text-xs text-[#C5A059]">
+              Live order queue &amp; fulfillment tracking
+            </p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => void refreshAll()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold uppercase text-[#0A0A0B] hover:bg-neutral-200"
+          className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#D4AF37] px-3.5 py-2 text-xs font-bold uppercase text-[#121212] hover:bg-[#C5A059]"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-black/10 bg-white p-3.5">
+      <div className="amin-card space-y-3 p-3.5">
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search order no, customer, or phone..."
-            className="w-full rounded-lg border border-black/15 bg-white py-2 pl-9 pr-3 text-xs text-[#0A0A0B] outline-none focus:border-black"
+            className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
           />
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-0.5">
@@ -98,10 +106,10 @@ export default function CrmOrdersPage() {
               key={s}
               type="button"
               onClick={() => setStatusFilter(s)}
-              className={`shrink-0 rounded-full px-3 py-1 text-[10.5px] font-bold uppercase ${
+              className={`shrink-0 rounded-[4px] px-3 py-1 text-[10.5px] font-bold uppercase transition-colors ${
                 statusFilter === s
-                  ? "bg-[#0A0A0B] text-white"
-                  : "border border-black/15 bg-white text-neutral-700 hover:border-black"
+                  ? "bg-[#121212] text-[#D4AF37]"
+                  : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
               }`}
             >
               {s}
@@ -111,41 +119,38 @@ export default function CrmOrdersPage() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-black/10 bg-white p-10 text-center text-xs text-neutral-500">
+        <div className="amin-card p-10 text-center text-xs text-[#666666]">
           No matching online orders.
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((ord) => (
-            <div
-              key={ord.id}
-              className="rounded-xl border border-black/10 bg-white p-4 text-xs shadow-xs"
-            >
+            <div key={ord.id} className="amin-card p-4 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-mono text-sm font-bold text-[#0A0A0B]">
+                <p className="font-mono text-sm font-bold text-[#121212]">
                   {ord.orderNo}
                 </p>
-                <span className="rounded-full border border-black/15 bg-neutral-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#0A0A0B]">
+                <span className="rounded-[4px] border border-[#E5DFD3] bg-[#F4EFE4] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#121212]">
                   {ord.orderStatus}
                 </span>
               </div>
-              <p className="mt-1 font-semibold">
+              <p className="mt-1 font-semibold text-[#121212]">
                 {ord.customerName} &middot; {ord.customerPhone}
               </p>
-              <p className="mt-1 text-neutral-700">{ord.itemsSummary}</p>
-              <p className="mt-1 text-[11px] text-neutral-500">
+              <p className="mt-1 text-[#121212]">{ord.itemsSummary}</p>
+              <p className="mt-1 text-[11px] text-[#666666]">
                 {ord.addressText} &middot; {formatDateIST(ord.createdAt)}
               </p>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2.5">
-                <span className="text-base font-extrabold text-[#0A0A0B]">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DFD3] pt-2.5">
+                <span className="text-base font-extrabold text-[#121212]">
                   {showPrices ? formatINR(ord.total) : "Price Hidden"}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setSelectedOrder(ord)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/15 px-3 py-1.5 font-semibold hover:border-black"
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 font-semibold text-[#121212] hover:border-[#121212]"
                   >
                     <Eye className="h-3.5 w-3.5" /> Details
                   </button>
@@ -154,7 +159,7 @@ export default function CrmOrdersPage() {
                     onChange={(e) =>
                       void updateOrderStatus(ord.id, e.target.value)
                     }
-                    className="rounded-lg border border-black/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0A0A0B]"
+                    className="rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#121212]"
                   >
                     {STATUSES.filter((s) => s !== "ALL").map((s) => (
                       <option key={s} value={s}>
@@ -170,9 +175,9 @@ export default function CrmOrdersPage() {
       )}
 
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-5 text-xs text-[#0A0A0B] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-black/10 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-xs text-[#121212] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3">
               <h2 className="font-serif text-lg font-bold">
                 Order {selectedOrder.orderNo}
               </h2>
@@ -180,6 +185,7 @@ export default function CrmOrdersPage() {
                 type="button"
                 onClick={() => setSelectedOrder(null)}
                 aria-label="Close details"
+                className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
               >
                 <X className="h-4 w-4" />
               </button>

@@ -16,6 +16,7 @@ import {
   getCrmTokens,
   saveCrmTokens,
 } from "@/lib/api";
+import { parseMlAmount, toTitleCaseName } from "@/lib/format";
 import { compressImageToWebP } from "@/lib/image-compress";
 import { syncCrmMediaCache } from "@/lib/media-cache";
 import {
@@ -55,6 +56,9 @@ interface AnalyticsSnapshot {
   onlineTotal: number | null;
   offlineTotal: number | null;
   combinedTotal: number | null;
+  range?: string;
+  fromDate?: string;
+  toDate?: string;
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -123,10 +127,21 @@ interface CrmStateContextValue {
   ) => Promise<{ ok: boolean; error?: string }>;
   logoutStaff: () => void;
   refreshAll: () => Promise<void>;
+  fetchAnalyticsRange: (
+    range: "today" | "7d" | "month" | "all" | "custom",
+    from?: string,
+    to?: string
+  ) => Promise<void>;
   saveAndCreateBill: () => Promise<OfflineBillRecord>;
   syncOfflineBills: () => Promise<void>;
   discardQueuedBill: (billId: string) => void;
   cancelBill: (billId: string) => Promise<void>;
+  adjustProductMlStock: (
+    productId: string,
+    amountMl: number,
+    mode?: "SET" | "DELTA",
+    note?: string
+  ) => Promise<void>;
   adjustStock: (
     variantId: string,
     delta: number,
@@ -156,6 +171,7 @@ interface CrmStateContextValue {
     name: string;
     brand: string;
     category: string;
+    stockMl?: number;
     scentFamily?: string;
     concentration?: string;
     description?: string;
@@ -163,7 +179,7 @@ interface CrmStateContextValue {
     variants: Array<{
       mlSize: string;
       price: number;
-      stock: number;
+      stock?: number;
       sku: string;
       lowStockThreshold?: number;
     }>;
@@ -174,6 +190,7 @@ interface CrmStateContextValue {
       name?: string;
       brand?: string;
       category?: string;
+      stockMl?: number;
       images?: string[];
       isActive?: boolean;
       variants?: Array<{
@@ -191,11 +208,12 @@ interface CrmStateContextValue {
       name: string;
       brand: string;
       category: string;
+      stockMl?: number;
       images?: string[];
       variants: Array<{
         mlSize: string;
         price: number;
-        stock: number;
+        stock?: number;
         sku: string;
         lowStockThreshold?: number;
       }>;
@@ -589,15 +607,28 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addItemToBill = (product: Product, variant: ProductVariant) => {
-    if (variant.stock <= 0) {
+    const needMl = parseMlAmount(variant.mlSize);
+    const hasPool = (product.stockMl ?? 0) > 0;
+    if (!hasPool && variant.stock <= 0) {
       showToast("Out of stock");
       return;
     }
     setCart((prev) => {
+      const usedMl = prev
+        .filter((c) => c.productId === product.id)
+        .reduce((s, c) => s + parseMlAmount(c.mlSize) * c.qty, 0);
+
+      if (hasPool && usedMl + needMl > product.stockMl) {
+        showToast(
+          `Insufficient stock (${product.stockMl - usedMl} ml remaining for ${product.name})`
+        );
+        return prev;
+      }
+
       const existing = prev.find((i) => i.variantId === variant.id);
       let next: BillCartItem[];
       if (existing) {
-        if (existing.qty >= variant.stock) {
+        if (!hasPool && existing.qty >= variant.stock) {
           showToast(`Max stock (${variant.stock}) reached`);
           return prev;
         }
@@ -615,7 +646,9 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             sku: variant.sku,
             unitPrice: variant.price,
             qty: 1,
-            maxStock: variant.stock,
+            maxStock: hasPool
+              ? Math.max(1, Math.floor(product.stockMl / needMl))
+              : variant.stock,
           },
         ];
       }
@@ -630,12 +663,30 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
 
   const updateCartQty = (variantId: string, qty: number) => {
     setCart((prev) => {
+      const target = prev.find((i) => i.variantId === variantId);
+      if (!target) return prev;
+      if (qty > target.qty) {
+        const prod = products.find((p) => p.id === target.productId);
+        if (prod && (prod.stockMl ?? 0) > 0) {
+          const nextPoolMl = prev.reduce(
+            (s, c) =>
+              c.productId === prod.id
+                ? s + parseMlAmount(c.mlSize) * (c.variantId === variantId ? qty : c.qty)
+                : s,
+            0
+          );
+          if (nextPoolMl > prod.stockMl) {
+            showToast(`Only ${prod.stockMl} ml available for ${prod.name}`);
+            return prev;
+          }
+        }
+      }
       const next =
         qty <= 0
           ? prev.filter((i) => i.variantId !== variantId)
           : prev.map((i) =>
               i.variantId === variantId
-                ? { ...i, qty: Math.min(i.maxStock, qty) }
+                ? { ...i, qty: Math.min(Math.max(1, i.maxStock), qty) }
                 : i
             );
       const nextSub = next.reduce(
@@ -790,8 +841,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       await refreshAll();
       showToast(
         remaining.length === 0
-          ? "All queued bills auto-synced to Supabase!"
-          : `${remaining.length} bill(s) could not sync — see details on Bills tab.`
+          ? "All queued bills auto-synced to cloud!"
+          : `${remaining.length} bill(s) could not sync — check Bills tab.`
       );
     } finally {
       syncingRef.current = false;
@@ -852,6 +903,31 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast("Bill cancelled & stock restored.");
   };
 
+  const fetchAnalyticsRange: CrmStateContextValue["fetchAnalyticsRange"] =
+    async (range, from, to) => {
+      const qs = new URLSearchParams({ range });
+      if (from) qs.set("from", from);
+      if (to) qs.set("to", to);
+      const res = await crmFetch<AnalyticsSnapshot>(
+        `/analytics/summary?${qs.toString()}`
+      );
+      setAnalytics(res);
+    };
+
+  const adjustProductMlStock = async (
+    productId: string,
+    amountMl: number,
+    mode: "SET" | "DELTA" = "SET",
+    note?: string
+  ) => {
+    await crmFetch("/stock/adjust", {
+      method: "POST",
+      body: JSON.stringify({ productId, amountMl, mode, note }),
+    });
+    await refreshAll();
+    showToast("Perfume ML stock & ledger updated.");
+  };
+
   const adjustStock = async (
     variantId: string,
     delta: number,
@@ -863,7 +939,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ variantId, delta, reason, note }),
     });
     await refreshAll();
-    showToast("Stock & ledger updated in Supabase.");
+    showToast("Stock & ledger updated.");
   };
 
   const updateOrderStatus = async (orderId: string, status: string) => {
@@ -883,7 +959,10 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   }) => {
     const created = await crmFetch<CustomerRecord>("/customers", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        name: toTitleCaseName(payload.name.trim()),
+      }),
     });
     await refreshAll();
     showToast(`Customer "${created.name}" added.`);
@@ -901,7 +980,12 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   ) => {
     await crmFetch(`/customers/${id}`, {
       method: "PATCH",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        ...(payload.name !== undefined
+          ? { name: toTitleCaseName(payload.name.trim()) }
+          : {}),
+      }),
     });
     await refreshAll();
     showToast("Customer profile updated.");
@@ -954,7 +1038,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         `Added ${res.createdCount} product(s); ${res.errors.length} skipped: ${res.errors[0].error}`
       );
     } else {
-      showToast(`Added ${res.createdCount} product(s) to Supabase!`);
+      showToast(`Added ${res.createdCount} product(s) to catalog!`);
     }
     return res;
   };
@@ -986,7 +1070,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin && updated.managerPermissions) {
       setPermissions(updated.managerPermissions);
     }
-    showToast("Settings saved to Supabase.");
+    showToast("Settings saved successfully.");
   };
 
   return (
@@ -1041,10 +1125,12 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         loginStaff,
         logoutStaff,
         refreshAll,
+        fetchAnalyticsRange,
         saveAndCreateBill,
         syncOfflineBills,
         discardQueuedBill,
         cancelBill,
+        adjustProductMlStock,
         adjustStock,
         updateOrderStatus,
         createCustomer,
