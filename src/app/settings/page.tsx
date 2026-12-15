@@ -4,14 +4,19 @@ import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Download,
+  Edit3,
+  KeyRound,
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  UserPlus,
   WifiOff,
+  X,
 } from "lucide-react";
 import { PrintIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import { ManagerPermissions } from "@/lib/types";
+import { toTitleCaseName } from "@/lib/format";
+import { ManagerPermissions, StaffAccountRecord } from "@/lib/types";
 
 const PERMISSION_LABELS: Array<{
   key: keyof ManagerPermissions;
@@ -65,6 +70,10 @@ export default function CrmSettingsPage() {
     setInstallModalOpen,
     refreshAll,
     updateSettings,
+    staffAccounts,
+    fetchStaffAccounts,
+    createStaffAccount,
+    updateStaffAccount,
     showToast,
   } = useCrmState();
 
@@ -76,6 +85,76 @@ export default function CrmSettingsPage() {
   const [managerPermissions, setManagerPermissions] =
     useState<ManagerPermissions>(settings.managerPermissions);
   const [saving, setSaving] = useState(false);
+
+  // Staff credentials modal state (Admin-only)
+  const [credModalOpen, setCredModalOpen] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<StaffAccountRecord | null>(
+    null
+  );
+  const [credName, setCredName] = useState("");
+  const [credUsername, setCredUsername] = useState("");
+  const [credPhone, setCredPhone] = useState("");
+  const [credPassword, setCredPassword] = useState("");
+  const [credActive, setCredActive] = useState(true);
+  const [credSaving, setCredSaving] = useState(false);
+
+  useEffect(() => {
+    if (isAdmin && staffAccounts.length === 0) {
+      void fetchStaffAccounts().catch(() => {});
+    }
+  }, [isAdmin, staffAccounts.length, fetchStaffAccounts]);
+
+  const openEditCredentials = (acc: StaffAccountRecord) => {
+    setEditingStaff(acc);
+    setCredName(acc.name);
+    setCredUsername(acc.username);
+    setCredPhone(acc.phone);
+    setCredPassword("");
+    setCredActive(acc.isActive);
+    setCredModalOpen(true);
+  };
+
+  const openCreateManager = () => {
+    setEditingStaff(null);
+    setCredName("");
+    setCredUsername("");
+    setCredPhone("");
+    setCredPassword("");
+    setCredActive(true);
+    setCredModalOpen(true);
+  };
+
+  const handleSaveCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setCredSaving(true);
+    try {
+      if (editingStaff) {
+        await updateStaffAccount(editingStaff.id, {
+          name: toTitleCaseName(credName.trim()),
+          username: credUsername.trim().toLowerCase(),
+          phone: credPhone.trim(),
+          password: credPassword ? credPassword : undefined,
+          isActive: editingStaff.id !== staffUser?.id ? credActive : undefined,
+        });
+      } else {
+        await createStaffAccount({
+          name: toTitleCaseName(credName.trim()),
+          username: credUsername.trim().toLowerCase(),
+          phone: credPhone.trim(),
+          password: credPassword,
+          role: "MANAGER",
+        });
+      }
+      setCredModalOpen(false);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Could not save credentials"
+      );
+    } finally {
+      setCredSaving(false);
+    }
+  };
 
   useEffect(() => {
     setShopName(settings.shopName);
@@ -331,6 +410,199 @@ export default function CrmSettingsPage() {
               : "Save Boutique & Manager Settings"}
           </button>
         </form>
+      )}
+
+      {/* Admin-Only Owner & Manager Login Credentials */}
+      {isAdmin && (
+        <section className="amin-card space-y-4 p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-3">
+            <div>
+              <h2 className="flex items-center gap-2 font-serif text-xl font-bold text-[#121212]">
+                <KeyRound className="h-4.5 w-4.5 text-[#9C7A38]" /> Owner &amp;
+                Manager Credentials
+              </h2>
+              <p className="mt-0.5 text-[11px] text-[#666666]">
+                Change Admin / Owner name, Login ID, mobile number, or password
+                and manage Manager logins
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openCreateManager}
+              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#121212] px-3.5 py-2 text-[11px] font-bold uppercase text-[#D4AF37] hover:bg-neutral-800"
+            >
+              <UserPlus className="h-3.5 w-3.5" /> Add Manager
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            {staffAccounts.map((acc) => {
+              const isSelf = acc.id === staffUser?.id;
+              return (
+                <div
+                  key={acc.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-3.5"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-serif text-base font-bold text-[#121212]">
+                        {acc.name}
+                      </span>
+                      <span
+                        className={`rounded-[4px] px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          acc.role === "ADMIN"
+                            ? "bg-[#121212] text-[#D4AF37]"
+                            : "border border-[#E5DFD3] bg-white text-[#121212]"
+                        }`}
+                      >
+                        {acc.role}
+                      </span>
+                      {isSelf && (
+                        <span className="rounded-[4px] bg-[#157A4F]/10 px-2 py-0.5 text-[10px] font-bold text-[#157A4F]">
+                          YOU
+                        </span>
+                      )}
+                      {!acc.isActive && (
+                        <span className="rounded-[4px] bg-[#B91C1C]/10 px-2 py-0.5 text-[10px] font-bold text-[#B91C1C]">
+                          INACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono text-[11px] text-[#666666]">
+                      ID: <strong className="text-[#121212]">{acc.username}</strong>{" "}
+                      &middot; Mobile:{" "}
+                      <strong className="text-[#121212]">{acc.phone}</strong>
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openEditCredentials(acc)}
+                    aria-label={`Edit credentials for ${acc.name}`}
+                    className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> Change ID / Password
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Edit / Create Staff Credentials Modal */}
+      {credModalOpen && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleSaveCredentials}
+            className="w-full max-w-md space-y-3.5 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-xs text-[#121212] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-[#121212]">
+                  {editingStaff
+                    ? `Update ${editingStaff.role === "ADMIN" ? "Owner / Admin" : "Manager"} Credentials`
+                    : "Create Manager Account"}
+                </h2>
+                <p className="text-[11px] text-[#666666]">
+                  Applies to CRM &amp; Store Admin login
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCredModalOpen(false)}
+                aria-label="Close credentials modal"
+                className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="font-semibold">Full Name</label>
+              <input
+                required
+                autoCapitalize="words"
+                value={credName}
+                onChange={(e) => setCredName(toTitleCaseName(e.target.value))}
+                placeholder="e.g. Mudassar Shaikh"
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-xs outline-none focus:border-[#C5A059]"
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="font-semibold">Login ID (Username)</label>
+                <input
+                  required
+                  value={credUsername}
+                  onChange={(e) =>
+                    setCredUsername(e.target.value.toLowerCase())
+                  }
+                  placeholder="e.g. admin.amin"
+                  className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#C5A059]"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">10-Digit Mobile Number</label>
+                <input
+                  required
+                  type="tel"
+                  inputMode="numeric"
+                  value={credPhone}
+                  onChange={(e) => setCredPhone(e.target.value)}
+                  placeholder="9820155410"
+                  className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#C5A059]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="font-semibold">
+                {editingStaff
+                  ? "New Password (leave blank to keep current)"
+                  : "Password (min 6 characters)"}
+              </label>
+              <input
+                type="password"
+                required={!editingStaff}
+                minLength={editingStaff ? undefined : 6}
+                value={credPassword}
+                onChange={(e) => setCredPassword(e.target.value)}
+                placeholder={
+                  editingStaff
+                    ? "Enter new password only if changing"
+                    : "At least 6 characters"
+                }
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-xs outline-none focus:border-[#C5A059]"
+              />
+            </div>
+
+            {editingStaff && editingStaff.id !== staffUser?.id && (
+              <label className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={credActive}
+                  onChange={(e) => setCredActive(e.target.checked)}
+                  className="h-4 w-4 accent-[#121212]"
+                />
+                Account Active (allowed to sign in)
+              </label>
+            )}
+
+            <button
+              type="submit"
+              disabled={credSaving}
+              className="w-full rounded-[4px] bg-[#121212] py-3 font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-50"
+            >
+              {credSaving
+                ? "Saving Credentials..."
+                : editingStaff
+                ? "Save Credentials"
+                : "Create Manager"}
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );

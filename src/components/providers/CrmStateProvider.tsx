@@ -31,6 +31,7 @@ import {
   Product,
   ProductVariant,
   ShopSettings,
+  StaffAccountRecord,
   StaffRole,
   StockLedgerRecord,
   StockReason,
@@ -83,6 +84,7 @@ interface CrmStateContextValue {
   onlineOrders: OnlineOrderRecord[];
   stockLedger: StockLedgerRecord[];
   analytics: AnalyticsSnapshot | null;
+  staffAccounts: StaffAccountRecord[];
 
   // PWA state
   canPromptNativeInstall: boolean;
@@ -224,6 +226,24 @@ interface CrmStateContextValue {
   }>;
   deleteProduct: (id: string) => Promise<void>;
   updateSettings: (next: Partial<ShopSettings>) => Promise<void>;
+  fetchStaffAccounts: () => Promise<void>;
+  createStaffAccount: (payload: {
+    name: string;
+    username: string;
+    phone: string;
+    password: string;
+    role?: "MANAGER" | "HELPER" | "ADMIN";
+  }) => Promise<StaffAccountRecord>;
+  updateStaffAccount: (
+    id: string,
+    payload: {
+      name?: string;
+      username?: string;
+      phone?: string;
+      password?: string;
+      isActive?: boolean;
+    }
+  ) => Promise<StaffAccountRecord>;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -252,6 +272,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   const [onlineOrders, setOnlineOrders] = useState<OnlineOrderRecord[]>([]);
   const [stockLedger, setStockLedger] = useState<StockLedgerRecord[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSnapshot | null>(null);
+  const [staffAccounts, setStaffAccounts] = useState<StaffAccountRecord[]>([]);
 
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -406,6 +427,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           ordersRes,
           ledgerRes,
           analyticsRes,
+          staffRes,
         ] = await Promise.all([
           safe(true, () => crmFetch<ShopSettings>("/settings"), DEFAULT_SETTINGS),
           safe(
@@ -441,6 +463,11 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             () => crmFetch<AnalyticsSnapshot>("/analytics/summary"),
             null
           ),
+          safe(
+            admin,
+            () => crmFetch<StaffAccountRecord[]>("/staff"),
+            []
+          ),
         ]);
 
         setSettings(settingsRes);
@@ -455,6 +482,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         setOnlineOrders(ordersRes);
         setStockLedger(ledgerRes);
         setAnalytics(analyticsRes);
+        setStaffAccounts(staffRes);
 
         const resolvedPerms =
           !admin && settingsRes.managerPermissions
@@ -1073,6 +1101,51 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast("Settings saved successfully.");
   };
 
+  const fetchStaffAccounts = async () => {
+    if (!isAdmin) return;
+    const rows = await crmFetch<StaffAccountRecord[]>("/staff");
+    setStaffAccounts(rows);
+  };
+
+  const createStaffAccount: CrmStateContextValue["createStaffAccount"] = async (
+    payload
+  ) => {
+    const created = await crmFetch<StaffAccountRecord>("/staff", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setStaffAccounts((prev) => [...prev, created]);
+    showToast(`Created account @${created.username}`);
+    return created;
+  };
+
+  const updateStaffAccount: CrmStateContextValue["updateStaffAccount"] = async (
+    id,
+    payload
+  ) => {
+    const res = await crmFetch<{ ok: boolean; user: StaffAccountRecord }>(
+      `/staff/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
+    setStaffAccounts((prev) =>
+      prev.map((acc) => (acc.id === id ? res.user : acc))
+    );
+    if (staffUser?.id === id) {
+      setStaffUser({
+        id: res.user.id,
+        name: res.user.name,
+        username: res.user.username,
+        phone: res.user.phone,
+        role: res.user.role,
+      });
+    }
+    showToast("Credentials updated.");
+    return res.user;
+  };
+
   return (
     <CrmStateContext.Provider
       value={{
@@ -1091,6 +1164,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         onlineOrders,
         stockLedger,
         analytics,
+        staffAccounts,
         canPromptNativeInstall: Boolean(installPrompt),
         isStandalone,
         installModalOpen,
@@ -1142,6 +1216,9 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         updateProduct,
         deleteProduct,
         updateSettings,
+        fetchStaffAccounts,
+        createStaffAccount,
+        updateStaffAccount,
         toastMessage,
         showToast,
       }}

@@ -60,12 +60,15 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(
       page.getByText(/Admin Controls & Manager Visibility Toggles/i)
     ).toHaveCount(0);
+    await expect(
+      page.getByText(/Owner & Manager Credentials/i)
+    ).toHaveCount(0);
     await assertNoTechnicalWords(page);
 
-    // Verify Manager cannot call PATCH /api/settings directly
-    const patchRes = await page.evaluate(async () => {
+    // Verify Manager cannot call PATCH /api/settings or GET /api/staff directly
+    const forbiddenStatuses = await page.evaluate(async () => {
       const token = localStorage.getItem("amin_crm_access_token");
-      const r = await fetch("/api/settings", {
+      const r1 = await fetch("/api/settings", {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -73,9 +76,12 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
         },
         body: JSON.stringify({ shopName: "Hacked" }),
       });
-      return r.status;
+      const r2 = await fetch("/api/staff", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return [r1.status, r2.status];
     });
-    expect(patchRes).toBe(403);
+    expect(forbiddenStatuses).toEqual([403, 403]);
   });
 
   test("2. Admin login, Customer Title-Case CRUD, Stock Edit ML Modal, Analytics Filters & Mobile Viewport", async ({
@@ -236,12 +242,40 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await cancelBtn.click();
     await expect(page.getByText(/Bill cancelled & stock restored/i)).toBeVisible();
 
-    // Mobile Settings viewport overflow check
+    // Mobile Settings viewport overflow check & Owner/Manager Credentials CRUD
     await page.goto("/settings");
     await assertNoTechnicalWords(page);
     await expect(
       page.getByText(/Admin Controls & Manager Visibility Toggles/i)
     ).toBeVisible();
+    await expect(
+      page.getByText(/Owner & Manager Credentials/i)
+    ).toBeVisible();
+
+    // Update Admin / Owner display name to Mudassar Shaikh
+    const editAdminBtn = page
+      .getByRole("button", { name: /Edit credentials for/i })
+      .first();
+    await expect(editAdminBtn).toBeVisible();
+    await editAdminBtn.click();
+    await page.getByPlaceholder("e.g. Mudassar Shaikh").fill("Mudassar Shaikh");
+    await page.getByRole("button", { name: /Save Credentials/i }).click();
+    await expect(page.getByText("Mudassar Shaikh").first()).toBeVisible();
+
+    // Verify Manager credential edit roundtrip (change ID then restore to manager.amin)
+    const editManagerBtn = page
+      .getByRole("button", { name: /Edit credentials for Imran/i })
+      .first();
+    await editManagerBtn.click();
+    await page.getByPlaceholder("e.g. admin.amin").fill("manager.amin.tmp");
+    await page.getByRole("button", { name: /Save Credentials/i }).click();
+    await expect(page.getByText("manager.amin.tmp")).toBeVisible();
+
+    await editManagerBtn.click();
+    await page.getByPlaceholder("e.g. admin.amin").fill("manager.amin");
+    await page.getByRole("button", { name: /Save Credentials/i }).click();
+    await expect(page.getByText("manager.amin").first()).toBeVisible();
+
     const settingsOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );

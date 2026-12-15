@@ -42,6 +42,11 @@ export interface AuthStaffUser {
   role: StaffRole;
 }
 
+export interface StaffAccountRecord extends AuthStaffUser {
+  isActive: boolean;
+  createdAt?: string;
+}
+
 export interface ProductVariant {
   id: string;
   productId: string;
