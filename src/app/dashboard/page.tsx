@@ -58,6 +58,20 @@ export default function CrmDashboardPage() {
     (p) => (p.stockMl ?? 0) <= (p.lowStockMlThreshold ?? 50)
   ).length;
 
+  if (!isAdmin && !showAnalytics && !showTotalSales) {
+    return (
+      <div className="amin-card p-8 text-center text-xs">
+        <Lock className="mx-auto h-7 w-7 text-[#121212]" />
+        <p className="mt-2 font-serif text-xl font-bold text-[#121212]">
+          Analytics Restricted
+        </p>
+        <p className="mt-1 text-[#666666]">
+          Dashboard Analytics &amp; Total Sales are restricted by Admin Settings.
+        </p>
+      </div>
+    );
+  }
+
   const handleSelectRange = async (next: QuickRange) => {
     setRange(next);
     if (next === "custom") return;

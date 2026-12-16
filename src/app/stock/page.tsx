@@ -19,7 +19,12 @@ import {
 } from "lucide-react";
 import { InventoryIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import { formatDateIST, formatINR, parseMlAmount } from "@/lib/format";
+import {
+  formatDateIST,
+  formatINR,
+  formatVolumeMl,
+  parseMlAmount,
+} from "@/lib/format";
 import { Product } from "@/lib/types";
 
 const CATEGORIES = [
@@ -488,7 +493,7 @@ export default function CrmStockPage() {
                                 : "bg-[#157A4F]/10 text-[#157A4F]"
                             }`}
                           >
-                            {totalMl} ml available
+                            {formatVolumeMl(totalMl)} available
                           </span>
                           {!prod.isActive && (
                             <span className="shrink-0 rounded-[4px] bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
@@ -553,9 +558,6 @@ export default function CrmStockPage() {
                       .filter((v) => v.isActive !== false)
                       .map((v) => {
                         const unitMl = parseMlAmount(v.mlSize);
-                        const bottlesPossible = Math.floor(
-                          totalMl / Math.max(1, unitMl)
-                        );
                         return (
                           <div
                             key={v.id}
@@ -571,15 +573,13 @@ export default function CrmStockPage() {
                               </p>
                             </div>
                             <span
-                              className={`rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold ${
-                                bottlesPossible <= 0
-                                  ? "bg-[#B91C1C]/10 text-[#B91C1C]"
-                                  : bottlesPossible <= 3
-                                  ? "bg-[#B45309]/10 text-[#B45309]"
-                                  : "bg-white text-[#121212] border border-[#E5DFD3]"
+                              className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-bold ${
+                                totalMl < unitMl
+                                  ? "border-[#B91C1C]/30 bg-[#B91C1C]/10 text-[#B91C1C]"
+                                  : "border-[#E5DFD3] bg-white text-[#121212]"
                               }`}
                             >
-                              {bottlesPossible} pcs left
+                              -{unitMl} ml / sale
                             </span>
                           </div>
                         );

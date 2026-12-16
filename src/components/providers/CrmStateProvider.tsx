@@ -105,6 +105,7 @@ interface CrmStateContextValue {
   matchedCustomer: CustomerRecord | null;
   updateCustomerPhone: (phone: string) => void;
   setCustomerName: (name: string) => void;
+  selectCustomerForBill: (customer: CustomerRecord) => void;
   billNote: string;
   setBillNote: (note: string) => void;
   cart: BillCartItem[];
@@ -626,6 +627,12 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     } else {
       setMatchedCustomer(null);
     }
+  };
+
+  const selectCustomerForBill = (cust: CustomerRecord) => {
+    setCustomerPhone(cust.phone);
+    setCustomerName(cust.name);
+    setMatchedCustomer(cust);
   };
 
   const recalcSplit = (nextTotal: number) => {
@@ -1180,6 +1187,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         matchedCustomer,
         updateCustomerPhone,
         setCustomerName,
+        selectCustomerForBill,
         billNote,
         setBillNote,
         cart,

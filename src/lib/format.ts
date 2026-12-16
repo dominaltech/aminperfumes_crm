@@ -32,3 +32,12 @@ export function toTitleCaseName(input: string): string {
     return `${space}${ch.toUpperCase()}`;
   });
 }
+
+export function formatVolumeMl(ml: number | undefined | null): string {
+  const val = Math.max(0, Math.round(ml ?? 0));
+  if (val >= 1000) {
+    const liters = (val / 1000).toFixed(2).replace(/\.?0+$/, "");
+    return `${val} ml (${liters} L)`;
+  }
+  return `${val} ml`;
+}

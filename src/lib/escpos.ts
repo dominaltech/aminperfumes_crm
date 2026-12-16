@@ -1,0 +1,335 @@
+import { formatDateIST } from "./format";
+import { OfflineBillRecord, ShopSettings } from "./types";
+
+function toAscii(str: string): string {
+  return String(str ?? "")
+    .replace(/₹/g, "Rs.")
+    .replace(/[–—]/g, "-")
+    .replace(/[•·]/g, ".")
+    .replace(/×/g, "x")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function formatThermalINR(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined) return "Hidden";
+  return `Rs.${Math.round(amount).toLocaleString("en-IN")}`;
+}
+
+export function wrapThermalText(text: string, width: number): string[] {
+  const clean = toAscii(text);
+  if (!clean) return [];
+  const words = clean.split(" ");
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    if (word.length > width) {
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      for (let i = 0; i < word.length; i += width) {
+        lines.push(word.slice(i, i + width));
+      }
+      continue;
+    }
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= width) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+export function formatThermalTwoCol(
+  left: string,
+  right: string,
+  width: number
+): string[] {
+  const l = toAscii(left);
+  const r = toAscii(right);
+  const maxLeft = Math.max(8, width - r.length - 1);
+
+  if (l.length <= maxLeft) {
+    const spaces = Math.max(1, width - l.length - r.length);
+    return [`${l}${" ".repeat(spaces)}${r}`];
+  }
+
+  const wrapped = wrapThermalText(l, width);
+  const lastIdx = wrapped.length - 1;
+  if (wrapped[lastIdx].length + 1 + r.length <= width) {
+    const spaces = width - wrapped[lastIdx].length - r.length;
+    wrapped[lastIdx] = `${wrapped[lastIdx]}${" ".repeat(spaces)}${r}`;
+  } else {
+    wrapped.push(`${" ".repeat(Math.max(0, width - r.length))}${r}`);
+  }
+  return wrapped;
+}
+
+function bytesToBase64(bytes: number[]): string {
+  const chunk = new Uint8Array(bytes);
+  let binary = "";
+  for (let i = 0; i < chunk.length; i++) {
+    binary += String.fromCharCode(chunk[i]);
+  }
+  return typeof btoa === "function"
+    ? btoa(binary)
+    : Buffer.from(chunk).toString("base64");
+}
+
+function pushText(buf: number[], text: string) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    buf.push(code >= 32 && code <= 126 ? code : 32);
+  }
+  buf.push(0x0a); // LF
+}
+
+export function buildReceiptEscPosBase64(
+  bill: OfflineBillRecord,
+  settings: ShopSettings,
+  options: {
+    paperWidth: "58mm" | "80mm";
+    showPrices: boolean;
+    openDrawer?: boolean;
+  }
+): string {
+  const cols = options.paperWidth === "58mm" ? 32 : 48;
+  const divider = "-".repeat(cols);
+  const b: number[] = [];
+
+  // Initialize printer (ESC @)
+  b.push(0x1b, 0x40);
+
+  // Center + Bold + Double Size Shop Name
+  b.push(0x1b, 0x61, 0x01); // center
+  b.push(0x1b, 0x45, 0x01); // bold on
+  b.push(0x1d, 0x21, 0x11); // 2x width & height
+  for (const line of wrapThermalText(
+    settings.shopName.toUpperCase(),
+    Math.floor(cols / 2)
+  )) {
+    pushText(b, line);
+  }
+
+  // Normal size, centered metadata
+  b.push(0x1d, 0x21, 0x00);
+  b.push(0x1b, 0x45, 0x00);
+  for (const line of wrapThermalText(settings.address, cols)) {
+    pushText(b, line);
+  }
+  for (const line of wrapThermalText(
+    `Ph: ${settings.phone} | GSTIN: ${settings.gstin}`,
+    cols
+  )) {
+    pushText(b, line);
+  }
+
+  // Left align receipt body
+  b.push(0x1b, 0x61, 0x00);
+  pushText(b, divider);
+  for (const line of wrapThermalText(`Bill No : ${bill.billNo}`, cols)) {
+    pushText(b, line);
+  }
+  for (const line of wrapThermalText(
+    `Date    : ${formatDateIST(bill.createdAt)}`,
+    cols
+  )) {
+    pushText(b, line);
+  }
+  for (const line of wrapThermalText(`Customer: ${bill.customerName}`, cols)) {
+    pushText(b, line);
+  }
+  if (bill.customerPhone && bill.customerPhone !== "Walk-in") {
+    pushText(b, `Phone   : ${toAscii(bill.customerPhone)}`);
+  }
+  for (const line of wrapThermalText(`Staff   : ${bill.createdBy}`, cols)) {
+    pushText(b, line);
+  }
+  if (bill.note) {
+    for (const line of wrapThermalText(`Note    : ${bill.note}`, cols)) {
+      pushText(b, line);
+    }
+  }
+  pushText(b, divider);
+
+  // Items
+  for (const item of bill.items) {
+    for (const line of wrapThermalText(
+      `${item.productName} (${item.mlSize})`,
+      cols
+    )) {
+      pushText(b, line);
+    }
+    if (options.showPrices) {
+      const unitStr = formatThermalINR(item.unitPrice);
+      const totalStr = formatThermalINR((item.unitPrice ?? 0) * item.qty);
+      for (const row of formatThermalTwoCol(
+        `  ${item.qty} x ${unitStr}`,
+        totalStr,
+        cols
+      )) {
+        pushText(b, row);
+      }
+    } else {
+      pushText(b, `  Qty: ${item.qty}`);
+    }
+  }
+  pushText(b, divider);
+
+  // Totals
+  if (options.showPrices) {
+    for (const row of formatThermalTwoCol(
+      "Subtotal",
+      formatThermalINR(bill.subtotal),
+      cols
+    )) {
+      pushText(b, row);
+    }
+    if ((bill.discount ?? 0) > 0) {
+      for (const row of formatThermalTwoCol(
+        "Discount",
+        `-${formatThermalINR(bill.discount)}`,
+        cols
+      )) {
+        pushText(b, row);
+      }
+    }
+    b.push(0x1b, 0x45, 0x01); // bold on
+    for (const row of formatThermalTwoCol(
+      `TOTAL (${bill.paymentMode})`,
+      formatThermalINR(bill.total),
+      cols
+    )) {
+      pushText(b, row);
+    }
+    b.push(0x1b, 0x45, 0x00); // bold off
+    if (bill.paymentMode === "SPLIT") {
+      for (const line of wrapThermalText(
+        `Cash: ${formatThermalINR(bill.cashAmount)} | UPI: ${formatThermalINR(
+          bill.upiAmount
+        )}`,
+        cols
+      )) {
+        pushText(b, line);
+      }
+    }
+  } else {
+    b.push(0x1b, 0x61, 0x01);
+    pushText(b, `Payment Mode: ${bill.paymentMode}`);
+    b.push(0x1b, 0x61, 0x00);
+  }
+
+  pushText(b, divider);
+  b.push(0x1b, 0x61, 0x01); // center footer
+  for (const line of wrapThermalText(settings.invoiceFooter, cols)) {
+    pushText(b, line);
+  }
+
+  // Feed 4 blank lines & Partial Cut (GS V 66 3)
+  b.push(0x0a, 0x0a, 0x0a, 0x0a);
+  b.push(0x1d, 0x56, 0x42, 0x03);
+
+  // Optional Cash Drawer pulse (ESC p 0 25 250)
+  if (options.openDrawer) {
+    b.push(0x1b, 0x70, 0x00, 0x19, 0xfa);
+  }
+
+  return bytesToBase64(b);
+}
+
+export function buildTestPrintEscPosBase64(
+  settings: ShopSettings,
+  paperWidth: "58mm" | "80mm"
+): string {
+  const cols = paperWidth === "58mm" ? 32 : 48;
+  const divider = "=".repeat(cols);
+  const b: number[] = [0x1b, 0x40];
+  b.push(0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01);
+  pushText(b, toAscii(settings.shopName).toUpperCase());
+  b.push(0x1b, 0x45, 0x00);
+  pushText(b, `PERIPERI BT-802 (${paperWidth} / ${cols} COLS)`);
+  b.push(0x1b, 0x61, 0x00);
+  pushText(b, divider);
+  for (const r of formatThermalTwoCol("Printer Mode", "ESC/POS Receipt", cols)) {
+    pushText(b, r);
+  }
+  for (const r of formatThermalTwoCol("Sample 6ml Attar", "Rs.650", cols)) {
+    pushText(b, r);
+  }
+  for (const r of formatThermalTwoCol("TOTAL (UPI)", "Rs.650", cols)) {
+    pushText(b, r);
+  }
+  pushText(b, divider);
+  b.push(0x1b, 0x61, 0x01);
+  pushText(b, "Alignment OK - Ready for Counter Bills");
+  b.push(0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x03);
+  return bytesToBase64(b);
+}
+
+export function buildRawBtUri(base64EscPos: string): string {
+  return `rawbt:base64,${base64EscPos}`;
+}
+
+export function buildPlainReceiptText(
+  bill: OfflineBillRecord,
+  settings: ShopSettings,
+  paperWidth: "58mm" | "80mm",
+  showPrices: boolean
+): string {
+  const cols = paperWidth === "58mm" ? 32 : 48;
+  const divider = "-".repeat(cols);
+  const lines: string[] = [];
+
+  for (const l of wrapThermalText(settings.shopName.toUpperCase(), cols)) {
+    lines.push(l);
+  }
+  for (const l of wrapThermalText(settings.address, cols)) lines.push(l);
+  for (const l of wrapThermalText(`Ph: ${settings.phone} | GSTIN: ${settings.gstin}`, cols)) {
+    lines.push(l);
+  }
+  lines.push(divider);
+  lines.push(...wrapThermalText(`Bill No : ${bill.billNo}`, cols));
+  lines.push(...wrapThermalText(`Date    : ${formatDateIST(bill.createdAt)}`, cols));
+  lines.push(...wrapThermalText(`Customer: ${bill.customerName}`, cols));
+  if (bill.customerPhone && bill.customerPhone !== "Walk-in") {
+    lines.push(`Phone   : ${toAscii(bill.customerPhone)}`);
+  }
+  lines.push(...wrapThermalText(`Staff   : ${bill.createdBy}`, cols));
+  if (bill.note) lines.push(...wrapThermalText(`Note    : ${bill.note}`, cols));
+  lines.push(divider);
+  for (const item of bill.items) {
+    lines.push(...wrapThermalText(`${item.productName} (${item.mlSize})`, cols));
+    if (showPrices) {
+      lines.push(
+        ...formatThermalTwoCol(
+          `  ${item.qty} x ${formatThermalINR(item.unitPrice)}`,
+          formatThermalINR((item.unitPrice ?? 0) * item.qty),
+          cols
+        )
+      );
+    } else {
+      lines.push(`  Qty: ${item.qty}`);
+    }
+  }
+  lines.push(divider);
+  if (showPrices) {
+    lines.push(...formatThermalTwoCol("Subtotal", formatThermalINR(bill.subtotal), cols));
+    if ((bill.discount ?? 0) > 0) {
+      lines.push(...formatThermalTwoCol("Discount", `-${formatThermalINR(bill.discount)}`, cols));
+    }
+    lines.push(
+      ...formatThermalTwoCol(`TOTAL (${bill.paymentMode})`, formatThermalINR(bill.total), cols)
+    );
+  }
+  lines.push(divider);
+  lines.push(...wrapThermalText(settings.invoiceFooter, cols));
+  return lines.join("\n");
+}
+

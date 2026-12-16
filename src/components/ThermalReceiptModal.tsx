@@ -1,9 +1,14 @@
 "use client";
 
-import React from "react";
-import { Printer, X } from "lucide-react";
+import React, { useMemo } from "react";
+import { Copy, Printer, Smartphone, X } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
+import {
+  buildPlainReceiptText,
+  buildRawBtUri,
+  buildReceiptEscPosBase64,
+} from "@/lib/escpos";
 import { formatDateIST, formatINR } from "@/lib/format";
 import { OfflineBillRecord } from "@/lib/types";
 
@@ -14,28 +19,64 @@ export function ThermalReceiptModal({
   bill: OfflineBillRecord;
   onClose: () => void;
 }) {
-  const { settings, paperWidth, setPaperWidth, showPrices } = useCrmState();
+  const { settings, paperWidth, setPaperWidth, showPrices, showToast } =
+    useCrmState();
+
+  const rawBtHref = useMemo(() => {
+    const b64 = buildReceiptEscPosBase64(bill, settings, {
+      paperWidth,
+      showPrices,
+    });
+    return buildRawBtUri(b64);
+  }, [bill, settings, paperWidth, showPrices]);
+
+  const handleDirectRawBtPrint = () => {
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+    const isAndroid = /android/i.test(ua);
+    if (!isAndroid) {
+      showToast(
+        "Direct RawBT print works on Android mobile. Opening System Print instead."
+      );
+      window.print();
+      return;
+    }
+    showToast("Sending ESC/POS receipt to PeriPeri BT-802...");
+    window.location.href = rawBtHref;
+  };
+
+  const handleCopyPlainText = async () => {
+    try {
+      const txt = buildPlainReceiptText(bill, settings, paperWidth, showPrices);
+      await navigator.clipboard.writeText(txt);
+      showToast("Receipt text copied");
+    } catch {
+      showToast("Could not copy receipt text");
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-black/10 bg-white p-5 text-[#0A0A0B] shadow-2xl">
-        <div className="no-print flex items-center justify-between border-b border-black/10 pb-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4">
+      <div className="max-h-[94vh] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-[4px] border border-[#E5DFD3] bg-white p-3.5 text-[#121212] shadow-2xl sm:p-5">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-3">
           <div>
-            <p className="font-serif text-lg font-bold">Thermal Receipt</p>
-            <p className="text-[11px] text-neutral-500">
-              {bill.syncStatus === "PENDING" ? "Queued Offline" : "Synced"}
+            <p className="font-serif text-lg font-bold text-[#121212]">
+              Thermal Receipt
+            </p>
+            <p className="text-[11px] text-[#666666]">
+              {bill.syncStatus === "PENDING" ? "Queued Offline" : "Synced"} &middot;{" "}
+              {paperWidth === "80mm" ? "80mm (BT-802)" : "58mm"}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {(["58mm", "80mm"] as const).map((w) => (
               <button
                 key={w}
                 type="button"
                 onClick={() => setPaperWidth(w)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                className={`rounded-[4px] px-2.5 py-1 text-xs font-bold ${
                   paperWidth === w
-                    ? "bg-[#0A0A0B] text-white"
-                    : "border border-black/15 text-neutral-700 hover:border-black"
+                    ? "bg-[#121212] text-[#D4AF37]"
+                    : "border border-[#E5DFD3] bg-[#F9F6F0] text-[#666666] hover:border-[#121212]"
                 }`}
               >
                 {w}
@@ -44,7 +85,7 @@ export function ThermalReceiptModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 text-neutral-500 hover:text-black"
+              className="rounded-[4px] p-1 text-[#666666] hover:bg-[#F9F6F0] hover:text-[#121212]"
               aria-label="Close receipt"
             >
               <X className="h-4 w-4" />
@@ -52,99 +93,125 @@ export function ThermalReceiptModal({
           </div>
         </div>
 
-        <div
-          className={`mx-auto mt-4 border border-dashed border-neutral-400 bg-white p-4 font-mono text-[11px] text-black ${
-            paperWidth === "58mm" ? "max-w-[235px]" : "max-w-[320px]"
-          }`}
-        >
-          <div className="border-b border-dashed border-neutral-400 pb-2 text-center">
-            <AminBrandLogo
-              variant="compact"
-              className="mx-auto mb-1 h-10 w-auto text-black"
-            />
-            <p className="text-xs font-bold uppercase tracking-wider">{settings.shopName}</p>
-            <p className="text-[10px]">{settings.address}</p>
-            <p className="text-[9.5px]">
-              Ph: {settings.phone} | GSTIN: {settings.gstin}
+        {/* Overflow-safe receipt preview container */}
+        <div className="mt-3 w-full overflow-x-auto">
+          <div
+            id="thermal-print-sheet"
+            className={`print-only-sheet mx-auto w-full border border-dashed border-neutral-400 bg-white p-3 font-mono text-[10.5px] leading-snug text-black break-words ${
+              paperWidth === "58mm" ? "max-w-[232px]" : "max-w-[302px]"
+            }`}
+          >
+            <div className="border-b border-dashed border-neutral-400 pb-2 text-center">
+              <AminBrandLogo
+                variant="compact"
+                className="mx-auto mb-1 h-9 w-auto text-black"
+              />
+              <p className="text-xs font-bold uppercase tracking-wider">
+                {settings.shopName}
+              </p>
+              <p className="text-[9.5px]">{settings.address}</p>
+              <p className="text-[9px]">
+                Ph: {settings.phone} | GSTIN: {settings.gstin}
+              </p>
+            </div>
+
+            <div className="my-2 space-y-0.5 border-b border-dashed border-neutral-400 pb-2 text-[9.5px]">
+              <p className="truncate">Bill No : {bill.billNo}</p>
+              <p>Date    : {formatDateIST(bill.createdAt)}</p>
+              <p>Customer: {bill.customerName}</p>
+              {bill.customerPhone !== "Walk-in" && (
+                <p>Phone   : {bill.customerPhone}</p>
+              )}
+              <p>Staff   : {bill.createdBy}</p>
+              {bill.note && <p>Note    : {bill.note}</p>}
+            </div>
+
+            <div className="space-y-1.5 border-b border-dashed border-neutral-400 pb-2 text-[9.5px]">
+              {bill.items.map((item) => (
+                <div key={item.variantId}>
+                  <div className="flex items-start justify-between gap-2 font-semibold">
+                    <span className="min-w-0 flex-1 break-words">
+                      {item.productName} ({item.mlSize})
+                    </span>
+                    <span className="shrink-0 text-right">
+                      {showPrices
+                        ? formatINR((item.unitPrice ?? 0) * item.qty)
+                        : "Hidden"}
+                    </span>
+                  </div>
+                  <p className="text-neutral-600">
+                    {showPrices
+                      ? `${item.qty} x ${formatINR(item.unitPrice)}`
+                      : `Qty: ${item.qty}`}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-2 space-y-1 text-[10px]">
+              {showPrices ? (
+                <>
+                  <div className="flex justify-between gap-2">
+                    <span>Subtotal</span>
+                    <span>{formatINR(bill.subtotal)}</span>
+                  </div>
+                  {(bill.discount ?? 0) > 0 && (
+                    <div className="flex justify-between gap-2">
+                      <span>Discount</span>
+                      <span>-{formatINR(bill.discount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-2 border-t border-dashed border-neutral-400 pt-1 text-[11px] font-bold">
+                    <span>TOTAL ({bill.paymentMode})</span>
+                    <span>{formatINR(bill.total)}</span>
+                  </div>
+                  {bill.paymentMode === "SPLIT" && (
+                    <p className="text-[9px] text-neutral-600">
+                      Cash: {formatINR(bill.cashAmount)} | UPI:{" "}
+                      {formatINR(bill.upiAmount)}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-center font-semibold">
+                  Payment Mode: {bill.paymentMode}
+                </p>
+              )}
+            </div>
+
+            <p className="mt-2.5 border-t border-dashed border-neutral-400 pt-2 text-center text-[9px] text-neutral-600">
+              {settings.invoiceFooter}
             </p>
           </div>
-
-          <div className="my-2 space-y-0.5 border-b border-dashed border-neutral-400 pb-2 text-[10px]">
-            <p>Bill No : {bill.billNo}</p>
-            <p>Date    : {formatDateIST(bill.createdAt)}</p>
-            <p>Customer: {bill.customerName}</p>
-            {bill.customerPhone !== "Walk-in" && (
-              <p>Phone   : {bill.customerPhone}</p>
-            )}
-            <p>Staff   : {bill.createdBy}</p>
-            {bill.note && <p>Note    : {bill.note}</p>}
-          </div>
-
-          <div className="space-y-1.5 border-b border-dashed border-neutral-400 pb-2 text-[10px]">
-            {bill.items.map((item) => (
-              <div key={item.variantId}>
-                <div className="flex justify-between font-semibold">
-                  <span>
-                    {item.productName} ({item.mlSize})
-                  </span>
-                  <span>
-                    {showPrices
-                      ? formatINR((item.unitPrice ?? 0) * item.qty)
-                      : "Hidden"}
-                  </span>
-                </div>
-                <p className="text-neutral-600">
-                  {showPrices
-                    ? `${item.qty} x ${formatINR(item.unitPrice)}`
-                    : `Qty: ${item.qty}`}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-2 space-y-1 text-[10.5px]">
-            {showPrices ? (
-              <>
-                <div className="flex justify-between">
-                  <span>Subtotal</span>
-                  <span>{formatINR(bill.subtotal)}</span>
-                </div>
-                {(bill.discount ?? 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span>Discount</span>
-                    <span>-{formatINR(bill.discount)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-t border-dashed border-neutral-400 pt-1 text-xs font-bold">
-                  <span>TOTAL ({bill.paymentMode})</span>
-                  <span>{formatINR(bill.total)}</span>
-                </div>
-                {bill.paymentMode === "SPLIT" && (
-                  <p className="text-[9.5px] text-neutral-600">
-                    Cash: {formatINR(bill.cashAmount)} | UPI:{" "}
-                    {formatINR(bill.upiAmount)}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="text-center font-semibold">
-                Payment Mode: {bill.paymentMode}
-              </p>
-            )}
-          </div>
-
-          <p className="mt-3 border-t border-dashed border-neutral-400 pt-2 text-center text-[9.5px] text-neutral-600">
-            {settings.invoiceFooter}
-          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="no-print mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#0A0A0B] py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-neutral-800"
-        >
-          <Printer className="h-4 w-4" /> Print {paperWidth} Receipt
-        </button>
+        {/* Android Direct Print (RawBT -> PeriPeri BT-802) + System Print fallback */}
+        <div className="no-print mt-4 space-y-2">
+          <button
+            type="button"
+            onClick={handleDirectRawBtPrint}
+            className="flex w-full items-center justify-center gap-2 rounded-[4px] bg-[#121212] py-3 text-xs font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800"
+          >
+            <Smartphone className="h-4 w-4" /> Direct Print ({paperWidth} BT-802)
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="flex items-center justify-center gap-1.5 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
+            >
+              <Printer className="h-3.5 w-3.5" /> System Print / PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyPlainText()}
+              className="flex items-center justify-center gap-1.5 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
+            >
+              <Copy className="h-3.5 w-3.5" /> Copy Text
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

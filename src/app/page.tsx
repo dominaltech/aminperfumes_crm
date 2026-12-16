@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
+  Lock,
   Minus,
   Phone,
   Plus,
@@ -16,7 +17,12 @@ import {
 import { PosIcon, ReceiptLongIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { ThermalReceiptModal } from "@/components/ThermalReceiptModal";
-import { formatINR, parseMlAmount, toTitleCaseName } from "@/lib/format";
+import {
+  formatINR,
+  formatVolumeMl,
+  parseMlAmount,
+  toTitleCaseName,
+} from "@/lib/format";
 import { OfflineBillRecord, OfflinePaymentMode } from "@/lib/types";
 
 const CATEGORIES = [
@@ -32,15 +38,19 @@ const CATEGORIES = [
 
 export default function CrmBillingPage() {
   const {
+    staffUser,
     products,
+    customers,
     customerPhone,
     customerName,
     matchedCustomer,
     updateCustomerPhone,
     setCustomerName,
+    selectCustomerForBill,
     billNote,
     setBillNote,
     cart,
+    cartSubtotal,
     cartTotal,
     discount,
     setDiscount,
@@ -66,6 +76,9 @@ export default function CrmBillingPage() {
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const [custDropdownOpen, setCustDropdownOpen] = useState(false);
+  const [discountType, setDiscountType] = useState<"FLAT" | "PERCENT">("FLAT");
+  const [discountInput, setDiscountInput] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receiptBill, setReceiptBill] = useState<OfflineBillRecord | null>(
@@ -73,8 +86,11 @@ export default function CrmBillingPage() {
   );
   const [quickCustSaving, setQuickCustSaving] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
+  const custBoxRef = useRef<HTMLDivElement>(null);
 
   const canDiscount = isAdmin || permissions.canApplyDiscounts;
+  const canBill =
+    isAdmin || permissions.canViewBills || staffUser?.role === "HELPER";
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -84,10 +100,58 @@ export default function CrmBillingPage() {
       ) {
         setProductDropdownOpen(false);
       }
+      if (
+        custBoxRef.current &&
+        !custBoxRef.current.contains(e.target as Node)
+      ) {
+        setCustDropdownOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
+
+  const applyDiscountChange = (nextType: "FLAT" | "PERCENT", rawVal: string) => {
+    setDiscountType(nextType);
+    setDiscountInput(rawVal);
+    const num = Number(rawVal) || 0;
+    if (num <= 0) {
+      setDiscount(0);
+      return;
+    }
+    if (nextType === "PERCENT") {
+      const clampedPct = Math.min(100, Math.max(0, num));
+      setDiscount(Math.round((cartSubtotal * clampedPct) / 100));
+    } else {
+      setDiscount(Math.round(Math.max(0, num)));
+    }
+  };
+
+  if (!canBill) {
+    return (
+      <div className="amin-card p-8 text-center text-xs">
+        <Lock className="mx-auto h-7 w-7 text-[#121212]" />
+        <p className="mt-2 font-serif text-xl font-bold text-[#121212]">
+          Counter Billing Restricted
+        </p>
+        <p className="mt-1 text-[#666666]">
+          Counter billing permissions are disabled by Admin Settings.
+        </p>
+      </div>
+    );
+  }
+
+  const matchingCustomers =
+    customerName.trim().length > 0
+      ? customers
+          .filter((c) => {
+            const q = customerName.trim().toLowerCase();
+            return (
+              c.name.toLowerCase().includes(q) || c.phone.includes(q)
+            );
+          })
+          .slice(0, 6)
+      : [];
 
   const filtered = products
     .filter((p) => p.isActive)
@@ -134,6 +198,9 @@ export default function CrmBillingPage() {
       const created = await saveAndCreateBill();
       setCheckoutOpen(false);
       setProductDropdownOpen(false);
+      setCustDropdownOpen(false);
+      setDiscountType("FLAT");
+      setDiscountInput("");
       setQuery("");
       setReceiptBill(created);
     } catch (err) {
@@ -173,7 +240,10 @@ export default function CrmBillingPage() {
                 clearBillDraft();
                 setQuery("");
                 setCategory("All");
+                setDiscountType("FLAT");
+                setDiscountInput("");
                 setProductDropdownOpen(false);
+                setCustDropdownOpen(false);
                 showToast("Started a fresh bill");
               }}
               className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-1.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
@@ -210,17 +280,49 @@ export default function CrmBillingPage() {
               className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
             />
           </div>
-          <div className="relative flex gap-2">
+          <div ref={custBoxRef} className="relative flex gap-2">
             <div className="relative flex-1">
               <User className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
               <input
                 type="text"
                 autoCapitalize="words"
                 value={customerName}
-                onChange={(e) => setCustomerName(toTitleCaseName(e.target.value))}
+                onFocus={() => setCustDropdownOpen(true)}
+                onChange={(e) => {
+                  setCustomerName(toTitleCaseName(e.target.value));
+                  setCustDropdownOpen(true);
+                }}
                 placeholder="Customer Name"
                 className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
               />
+
+              {custDropdownOpen && matchingCustomers.length > 0 && (
+                <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-[4px] border border-[#C5A059]/60 bg-white shadow-xl divide-y divide-[#E5DFD3]">
+                  {matchingCustomers.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        selectCustomerForBill(c);
+                        setCustDropdownOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[#F9F6F0]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-[#121212]">
+                          {c.name}
+                        </p>
+                        <p className="font-mono text-[10.5px] text-[#666666]">
+                          {c.phone}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-[4px] bg-[#F4EFE4] px-2 py-0.5 text-[10px] font-semibold text-[#121212]">
+                        {c.visitsCount} visits
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             {canQuickSaveCustomer && (
               <button
@@ -368,7 +470,7 @@ export default function CrmBillingPage() {
                               : "text-[#157A4F]"
                           }`}
                         >
-                          {remainingMl} ml left
+                          {formatVolumeMl(remainingMl)} left
                         </p>
                       </div>
                     </div>
@@ -576,20 +678,62 @@ export default function CrmBillingPage() {
               ))}
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-4 border-y border-[#E5DFD3] py-3 text-xs">
-              <div className="flex-1">
-                <label className="font-semibold text-[#121212]">
-                  {canDiscount ? "Discount (₹)" : "Discount (Restricted)"}
-                </label>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-y border-[#E5DFD3] py-3 text-xs">
+              <div className="min-w-[190px] flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-semibold text-[#121212]">
+                    {canDiscount
+                      ? discountType === "PERCENT"
+                        ? "Discount (%)"
+                        : "Discount (₹)"
+                      : "Discount (Restricted)"}
+                  </label>
+                  {canDiscount && (
+                    <div className="flex rounded-[4px] border border-[#E5DFD3] bg-white p-0.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyDiscountChange("FLAT", discount ? String(discount) : "")
+                        }
+                        className={`rounded-[3px] px-2 py-0.5 ${
+                          discountType === "FLAT"
+                            ? "bg-[#121212] text-[#D4AF37]"
+                            : "text-[#666666]"
+                        }`}
+                      >
+                        ₹ Flat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyDiscountChange("PERCENT", "")}
+                        className={`rounded-[3px] px-2 py-0.5 ${
+                          discountType === "PERCENT"
+                            ? "bg-[#121212] text-[#D4AF37]"
+                            : "text-[#666666]"
+                        }`}
+                      >
+                        % Off
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <input
                   type="number"
                   min={0}
+                  max={discountType === "PERCENT" ? 100 : undefined}
                   disabled={!canDiscount}
-                  value={discount || ""}
-                  onChange={(e) => setDiscount(Number(e.target.value) || 0)}
-                  placeholder="0"
-                  className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
+                  value={discountInput}
+                  onChange={(e) =>
+                    applyDiscountChange(discountType, e.target.value)
+                  }
+                  placeholder={discountType === "PERCENT" ? "e.g. 10%" : "0"}
+                  className="mt-1.5 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
                 />
+                {canDiscount && discount > 0 && discountType === "PERCENT" && (
+                  <p className="mt-1 text-[10.5px] font-semibold text-[#157A4F]">
+                    Deducting {formatINR(discount)} from bill
+                  </p>
+                )}
               </div>
               <div className="text-right">
                 <p className="text-[11px] text-[#666666]">Grand Total</p>

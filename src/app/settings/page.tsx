@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { PrintIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
+import { buildRawBtUri, buildTestPrintEscPosBase64 } from "@/lib/escpos";
 import { toTitleCaseName } from "@/lib/format";
 import { ManagerPermissions, StaffAccountRecord } from "@/lib/types";
 
@@ -241,9 +242,14 @@ export default function CrmSettingsPage() {
       {/* Thermal Receipt & Offline Sync Card */}
       <div className="grid gap-4 md:grid-cols-2">
         <section className="amin-card space-y-3 p-5 text-xs">
-          <div className="flex items-center gap-2 font-bold text-[#121212]">
-            <PrintIcon className="h-4 w-4 text-[#9C7A38]" /> Thermal Receipt
-            Paper Width
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-bold text-[#121212]">
+              <PrintIcon className="h-4 w-4 text-[#9C7A38]" /> Thermal Receipt
+              Printer (PeriPeri BT-802)
+            </span>
+            <span className="text-[10.5px] font-semibold text-[#666666]">
+              {paperWidth === "80mm" ? "48 cols (72mm)" : "32 cols"}
+            </span>
           </div>
           <div className="flex gap-2">
             {(["58mm", "80mm"] as const).map((w) => (
@@ -260,6 +266,31 @@ export default function CrmSettingsPage() {
                 {w} Roll
               </button>
             ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DFD3] pt-2.5 text-[11px] text-[#666666]">
+            <span>
+              Android: Pair BT-802 (PIN 0000) &rarr; Select in RawBT (80mm / 48
+              cols)
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const isAndroid = /android/i.test(navigator.userAgent);
+                if (!isAndroid) {
+                  showToast(
+                    "Connect via Android mobile with RawBT for direct Bluetooth test print"
+                  );
+                  return;
+                }
+                const uri = buildRawBtUri(
+                  buildTestPrintEscPosBase64(settings, paperWidth)
+                );
+                window.location.href = uri;
+              }}
+              className="rounded-[4px] bg-[#121212] px-3 py-1.5 text-[10.5px] font-bold uppercase text-[#D4AF37] hover:bg-neutral-800"
+            >
+              Test Print BT-802
+            </button>
           </div>
         </section>
 

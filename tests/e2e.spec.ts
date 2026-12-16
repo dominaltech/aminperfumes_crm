@@ -65,7 +65,11 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     ).toHaveCount(0);
     await assertNoTechnicalWords(page);
 
-    // Verify Manager cannot call PATCH /api/settings or GET /api/staff directly
+    // Direct /dashboard access when canViewAnalytics is false shows restricted lock card
+    await page.goto("/dashboard");
+    await expect(page.getByText(/Analytics Restricted/i)).toBeVisible();
+
+    // Verify Manager cannot call PATCH /api/settings, GET /api/staff, or GET /api/analytics/summary directly
     const forbiddenStatuses = await page.evaluate(async () => {
       const token = localStorage.getItem("amin_crm_access_token");
       const r1 = await fetch("/api/settings", {
@@ -79,9 +83,12 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
       const r2 = await fetch("/api/staff", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      return [r1.status, r2.status];
+      const r3 = await fetch("/api/analytics/summary", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return [r1.status, r2.status, r3.status];
     });
-    expect(forbiddenStatuses).toEqual([403, 403]);
+    expect(forbiddenStatuses).toEqual([403, 403, 403]);
   });
 
   test("2. Admin login, Customer Title-Case CRUD, Stock Edit ML Modal, Analytics Filters & Mobile Viewport", async ({
@@ -94,7 +101,7 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.locator("#crm-password").fill("AminAdmin@2026");
     await page.getByRole("button", { name: /SIGN IN AS ADMIN/i }).click();
 
-    await expect(page.getByText("ADMIN", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/• ADMIN/i).first()).toBeVisible();
 
     // Clean blank POS initial state until Search is opened
     await expect(page.getByText(/Ready for a New Bill/i)).toBeVisible();
@@ -156,6 +163,10 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(
       page.getByRole("button", { name: /Increase stock by 1/i })
     ).toHaveCount(0);
+    // Verify pure ml/L units only (NO pcs left)
+    await expect(page.getByText(/pcs left/i)).toHaveCount(0);
+    await expect(page.getByText(/ml available/i).first()).toBeVisible();
+    await expect(page.getByText(/-\d+ ml \/ sale/i).first()).toBeVisible();
 
     await page.getByRole("button", { name: /Edit Stock/i }).first().click();
     await page.locator('input[type="number"]').fill("15");
@@ -208,9 +219,32 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.locator("#crm-identifier").fill("admin.amin");
     await page.locator("#crm-password").fill("AminAdmin@2026");
     await page.getByRole("button", { name: /SIGN IN AS ADMIN/i }).click();
-    await expect(page.getByText("ADMIN", { exact: true }).first()).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Counter Billing/i })
+    ).toBeVisible();
+    await expect(page.getByText(/• ADMIN/i).first()).toBeVisible();
 
-    // Open searchable product dropdown -> pick variant chip -> Review & Print
+    // Verify Customer Name autocomplete dropdown pre-fills phone & loyalty data
+    await page.goto("/customers");
+    await page.getByRole("button", { name: /Add Customer/i }).click();
+    await page.getByPlaceholder("Customer Full Name").fill("zoya siddiqui");
+    await page.getByPlaceholder("e.g. 9820123456").fill("9811223344");
+    await page.getByRole("button", { name: /Save Customer/i }).click();
+    await expect(page.getByText("Zoya Siddiqui", { exact: true })).toBeVisible();
+
+    await page.goto("/");
+    const custNameBox = page.getByPlaceholder("Customer Name");
+    await custNameBox.fill("Zoya");
+    const autoItem = page.getByRole("button", { name: /Zoya Siddiqui/i });
+    await expect(autoItem).toBeVisible();
+    await autoItem.click();
+    await expect(
+      page.getByPlaceholder(/Customer Phone/i)
+    ).toHaveValue("9811223344");
+    await expect(page.getByText(/Customer: Zoya Siddiqui/i)).toBeVisible();
+    await page.getByRole("button", { name: /^New Bill$/i }).first().click();
+
+    // Open searchable product dropdown -> pick variant chip -> test % discount -> Review & Print
     await page
       .getByPlaceholder(/Search perfume, attar, or SKU to select/i)
       .click();
@@ -221,18 +255,46 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(firstVariantBtn).toBeVisible();
     await firstVariantBtn.click();
     await page.getByRole("button", { name: /Review & Print/i }).click();
+
+    // Toggle % Off discount mode & verify deduction preview
+    await page.getByRole("button", { name: /% Off/i }).click();
+    await page.getByPlaceholder("e.g. 10%").fill("10");
+    await expect(page.getByText(/Deducting ₹/i)).toBeVisible();
+    await page.getByRole("button", { name: /₹ Flat/i }).click();
+    await page.locator('input[placeholder="0"]').fill("0");
+
     await page.getByRole("button", { name: /Save Bill & Print Receipt/i }).click();
     await expect(page.getByText("Thermal Receipt")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Direct Print/i })
+    ).toBeVisible();
+    const receiptOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(receiptOverflow).toBe(false);
     await page.getByRole("button", { name: /Close receipt/i }).click();
 
     await page.goto("/bills");
     await assertNoTechnicalWords(page);
+    // Verify removed filters CARD/SPLIT/CANCELLED/QUEUED are gone & date filters work
+    for (const removed of ["CARD", "SPLIT", "CANCELLED", "QUEUED"]) {
+      await expect(
+        page.getByRole("button", { name: new RegExp(`^${removed}$`) })
+      ).toHaveCount(0);
+    }
+    await expect(page.getByRole("button", { name: /^CASH$/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^UPI$/ })).toBeVisible();
+    await page.getByRole("button", { name: /Today's Sales/i }).click();
+    await page.getByRole("button", { name: /Custom/i }).click();
+    await expect(page.locator('input[type="date"]').first()).toBeVisible();
+    await page.getByRole("button", { name: /All Time/i }).click();
+
     await page.goto("/orders");
     await assertNoTechnicalWords(page);
 
     await page.goto("/bills");
     // Verify + New Bill taskbar action navigates back to POS cleanly
-    await page.getByRole("button", { name: /^New Bill$/i }).click();
+    await page.getByRole("button", { name: /^New Bill$/i }).first().click();
     await expect(
       page.getByRole("heading", { name: /Counter Billing/i })
     ).toBeVisible();
@@ -241,6 +303,11 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(cancelBtn).toBeVisible();
     await cancelBtn.click();
     await expect(page.getByText(/Bill cancelled & stock restored/i)).toBeVisible();
+
+    // Clean up test customer Zoya Siddiqui
+    await page.goto("/customers");
+    await page.getByRole("button", { name: "Delete Zoya Siddiqui" }).click();
+    await expect(page.getByText("Zoya Siddiqui")).toHaveCount(0);
 
     // Mobile Settings viewport overflow check & Owner/Manager Credentials CRUD
     await page.goto("/settings");
