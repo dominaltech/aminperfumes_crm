@@ -14,9 +14,10 @@ import {
   X,
 } from "lucide-react";
 import { PrintIcon } from "@/components/FlutterIcons";
+import { PrinterDiagnosticsPanel } from "@/components/PrinterDiagnosticsPanel";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import { buildRawBtUri, buildTestPrintEscPosBase64 } from "@/lib/escpos";
 import { toTitleCaseName } from "@/lib/format";
+import { dispatchDirectPrintWithLogs } from "@/lib/printer-diagnostics";
 import { ManagerPermissions, StaffAccountRecord } from "@/lib/types";
 
 const PERMISSION_LABELS: Array<{
@@ -274,22 +275,18 @@ export default function CrmSettingsPage() {
             </span>
             <button
               type="button"
-              onClick={() => {
-                const isAndroid = /android/i.test(navigator.userAgent);
-                if (!isAndroid) {
-                  showToast(
-                    "Connect via Android mobile with RawBT for direct Bluetooth test print"
-                  );
-                  return;
-                }
-                const uri = buildRawBtUri(
-                  buildTestPrintEscPosBase64(settings, paperWidth)
-                );
-                window.location.href = uri;
+              onClick={async () => {
+                const res = await dispatchDirectPrintWithLogs({
+                  kind: "TEST",
+                  settings,
+                  paperWidth,
+                  showPrices: true,
+                });
+                showToast(res.message);
               }}
               className="rounded-[4px] bg-[#121212] px-3 py-1.5 text-[10.5px] font-bold uppercase text-[#D4AF37] hover:bg-neutral-800"
             >
-              Test Print BT-802
+              Quick Test Print
             </button>
           </div>
         </section>
@@ -635,6 +632,8 @@ export default function CrmSettingsPage() {
           </form>
         </div>
       )}
+      {/* Detailed Live Bluetooth Printer Diagnostics & Copyable Logs */}
+      <PrinterDiagnosticsPanel />
     </div>
   );
 }

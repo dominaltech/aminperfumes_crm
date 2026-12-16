@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useState } from "react";
 import { Copy, Printer, Smartphone, X } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import {
-  buildPlainReceiptText,
-  buildRawBtUri,
-  buildReceiptEscPosBase64,
-} from "@/lib/escpos";
+import { buildPlainReceiptText } from "@/lib/escpos";
 import { formatDateIST, formatINR } from "@/lib/format";
+import {
+  appendPrinterLog,
+  dispatchDirectPrintWithLogs,
+} from "@/lib/printer-diagnostics";
 import { OfflineBillRecord } from "@/lib/types";
 
 export function ThermalReceiptModal({
@@ -21,27 +21,33 @@ export function ThermalReceiptModal({
 }) {
   const { settings, paperWidth, setPaperWidth, showPrices, showToast } =
     useCrmState();
+  const [printing, setPrinting] = useState(false);
 
-  const rawBtHref = useMemo(() => {
-    const b64 = buildReceiptEscPosBase64(bill, settings, {
-      paperWidth,
-      showPrices,
-    });
-    return buildRawBtUri(b64);
-  }, [bill, settings, paperWidth, showPrices]);
-
-  const handleDirectRawBtPrint = () => {
-    const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-    const isAndroid = /android/i.test(ua);
-    if (!isAndroid) {
-      showToast(
-        "Direct RawBT print works on Android mobile. Opening System Print instead."
-      );
-      window.print();
-      return;
+  const handleDirectRawBtPrint = async () => {
+    setPrinting(true);
+    try {
+      const res = await dispatchDirectPrintWithLogs({
+        kind: "BILL",
+        bill,
+        settings,
+        paperWidth,
+        showPrices,
+        onFallbackSystemPrint: () => window.print(),
+      });
+      showToast(res.message);
+    } finally {
+      setPrinting(false);
     }
-    showToast("Sending ESC/POS receipt to PeriPeri BT-802...");
-    window.location.href = rawBtHref;
+  };
+
+  const handleSystemPrint = () => {
+    appendPrinterLog({
+      level: "OK",
+      step: "SYSTEM PRINT",
+      summary: `Opened System Print / PDF dialog for Bill ${bill.billNo} (${paperWidth})`,
+      raw: `billNo=${bill.billNo}; paper=${paperWidth}`,
+    });
+    window.print();
   };
 
   const handleCopyPlainText = async () => {
@@ -189,16 +195,20 @@ export function ThermalReceiptModal({
         <div className="no-print mt-4 space-y-2">
           <button
             type="button"
-            onClick={handleDirectRawBtPrint}
-            className="flex w-full items-center justify-center gap-2 rounded-[4px] bg-[#121212] py-3 text-xs font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800"
+            disabled={printing}
+            onClick={() => void handleDirectRawBtPrint()}
+            className="flex w-full items-center justify-center gap-2 rounded-[4px] bg-[#121212] py-3 text-xs font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-60"
           >
-            <Smartphone className="h-4 w-4" /> Direct Print ({paperWidth} BT-802)
+            <Smartphone className="h-4 w-4" />{" "}
+            {printing
+              ? "Sending to BT-802..."
+              : `Direct Print (${paperWidth} BT-802)`}
           </button>
 
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handleSystemPrint}
               className="flex items-center justify-center gap-1.5 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
             >
               <Printer className="h-3.5 w-3.5" /> System Print / PDF

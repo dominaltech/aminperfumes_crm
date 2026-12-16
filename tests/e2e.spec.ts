@@ -372,6 +372,24 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.getByRole("button", { name: /Save Credentials/i }).click();
     await expect(page.getByText("manager.amin").first()).toBeVisible();
 
+    // Verify Printer Diagnostics & Field Logs section at bottom of Settings
+    await expect(
+      page.getByRole("heading", { name: /Printer Diagnostics & Field Logs/i })
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Check Status/i }).click();
+    await expect(page.getByText(/HEALTH CHECK/i).first()).toBeVisible();
+    await page.evaluate(() => {
+      window.print = () => {};
+    });
+    await page.getByRole("button", { name: /^Test Print BT-802$/i }).click();
+    await expect(
+      page.getByText(/STEP 1 · ESC\/POS BUILD/i).first()
+    ).toBeVisible();
+    await expect(page.getByText(/RAW:/i).first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Copy All Logs/i })
+    ).toBeVisible();
+
     const settingsOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );
