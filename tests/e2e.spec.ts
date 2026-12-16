@@ -226,21 +226,50 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
 
     // Verify Customer Name autocomplete dropdown pre-fills phone & loyalty data
     await page.goto("/customers");
-    await page.getByRole("button", { name: /Add Customer/i }).click();
-    await page.getByPlaceholder("Customer Full Name").fill("zoya siddiqui");
-    await page.getByPlaceholder("e.g. 9820123456").fill("9811223344");
-    await page.getByRole("button", { name: /Save Customer/i }).click();
+    await expect(
+      page.getByRole("button", { name: /Add Customer/i })
+    ).toBeVisible();
+    if ((await page.getByText("Zoya Siddiqui", { exact: true }).count()) === 0) {
+      await page.getByRole("button", { name: /Add Customer/i }).click();
+      await page.getByPlaceholder("Customer Full Name").fill("zoya siddiqui");
+      await page.getByPlaceholder("e.g. 9820123456").fill("9811223344");
+      await page.getByRole("button", { name: /Save Customer/i }).click();
+    }
     await expect(page.getByText("Zoya Siddiqui", { exact: true })).toBeVisible();
 
     await page.goto("/");
     const custNameBox = page.getByPlaceholder("Customer Name");
+    const custPhoneBox = page.getByPlaceholder(/Customer Phone/i);
+    await expect(custNameBox).toBeVisible();
+    await expect(custPhoneBox).toBeVisible();
+
+    // Verify Customer Name renders BEFORE Customer Phone
+    const nameFirstOk = await page.evaluate(() => {
+      const n = document.querySelector('input[placeholder="Customer Name"]');
+      const p = document.querySelector('input[placeholder*="Customer Phone"]');
+      return Boolean(
+        n &&
+          p &&
+          (n.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      );
+    });
+    expect(nameFirstOk).toBe(true);
+
+    // Name dropdown autocomplete
     await custNameBox.fill("Zoya");
     const autoItem = page.getByRole("button", { name: /Zoya Siddiqui/i });
     await expect(autoItem).toBeVisible();
     await autoItem.click();
-    await expect(
-      page.getByPlaceholder(/Customer Phone/i)
-    ).toHaveValue("9811223344");
+    await expect(custPhoneBox).toHaveValue("9811223344");
+    await expect(page.getByText(/Customer: Zoya Siddiqui/i)).toBeVisible();
+
+    // Phone dropdown autocomplete
+    await page.getByRole("button", { name: /^New Bill$/i }).first().click();
+    await custPhoneBox.fill("9811");
+    const phoneAutoItem = page.getByRole("button", { name: /Zoya Siddiqui/i });
+    await expect(phoneAutoItem).toBeVisible();
+    await phoneAutoItem.click();
+    await expect(custNameBox).toHaveValue("Zoya Siddiqui");
     await expect(page.getByText(/Customer: Zoya Siddiqui/i)).toBeVisible();
     await page.getByRole("button", { name: /^New Bill$/i }).first().click();
 

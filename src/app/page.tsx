@@ -76,7 +76,9 @@ export default function CrmBillingPage() {
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
-  const [custDropdownOpen, setCustDropdownOpen] = useState(false);
+  const [activeCustDropdown, setActiveCustDropdown] = useState<
+    "NAME" | "PHONE" | null
+  >(null);
   const [discountType, setDiscountType] = useState<"FLAT" | "PERCENT">("FLAT");
   const [discountInput, setDiscountInput] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -87,6 +89,7 @@ export default function CrmBillingPage() {
   const [quickCustSaving, setQuickCustSaving] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const custBoxRef = useRef<HTMLDivElement>(null);
+  const phoneBoxRef = useRef<HTMLDivElement>(null);
 
   const canDiscount = isAdmin || permissions.canApplyDiscounts;
   const canBill =
@@ -100,11 +103,12 @@ export default function CrmBillingPage() {
       ) {
         setProductDropdownOpen(false);
       }
-      if (
-        custBoxRef.current &&
-        !custBoxRef.current.contains(e.target as Node)
-      ) {
-        setCustDropdownOpen(false);
+      const inName =
+        custBoxRef.current && custBoxRef.current.contains(e.target as Node);
+      const inPhone =
+        phoneBoxRef.current && phoneBoxRef.current.contains(e.target as Node);
+      if (!inName && !inPhone) {
+        setActiveCustDropdown(null);
       }
     };
     document.addEventListener("mousedown", handleOutside);
@@ -141,17 +145,49 @@ export default function CrmBillingPage() {
     );
   }
 
-  const matchingCustomers =
-    customerName.trim().length > 0
-      ? customers
-          .filter((c) => {
-            const q = customerName.trim().toLowerCase();
-            return (
-              c.name.toLowerCase().includes(q) || c.phone.includes(q)
-            );
-          })
-          .slice(0, 6)
-      : [];
+  const filterCustomers = (raw: string) => {
+    const q = raw.trim().toLowerCase();
+    if (!q) return [];
+    const digits = q.replace(/\D/g, "");
+    return customers
+      .filter((c) => {
+        if (c.name.toLowerCase().includes(q)) return true;
+        if (c.phone.includes(q)) return true;
+        if (digits && c.phone.includes(digits)) return true;
+        return false;
+      })
+      .slice(0, 6);
+  };
+
+  const matchingByName = filterCustomers(customerName);
+  const matchingByPhone = filterCustomers(customerPhone);
+
+  const renderCustomerDropdown = (list: typeof customers) => {
+    if (list.length === 0) return null;
+    return (
+      <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-[4px] border border-[#C5A059]/60 bg-white shadow-xl divide-y divide-[#E5DFD3]">
+        {list.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => {
+              selectCustomerForBill(c);
+              setActiveCustDropdown(null);
+            }}
+            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[#F9F6F0]"
+          >
+            <div className="min-w-0">
+              <p className="truncate font-bold text-[#121212]">{c.name}</p>
+              <p className="font-mono text-[10.5px] text-[#666666]">{c.phone}</p>
+            </div>
+            <span className="shrink-0 rounded-[4px] bg-[#F4EFE4] px-2 py-0.5 text-[10px] font-semibold text-[#121212]">
+              {c.visitsCount} visits
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  };
 
   const filtered = products
     .filter((p) => p.isActive)
@@ -198,7 +234,7 @@ export default function CrmBillingPage() {
       const created = await saveAndCreateBill();
       setCheckoutOpen(false);
       setProductDropdownOpen(false);
-      setCustDropdownOpen(false);
+      setActiveCustDropdown(null);
       setDiscountType("FLAT");
       setDiscountInput("");
       setQuery("");
@@ -243,7 +279,7 @@ export default function CrmBillingPage() {
                 setDiscountType("FLAT");
                 setDiscountInput("");
                 setProductDropdownOpen(false);
-                setCustDropdownOpen(false);
+                setActiveCustDropdown(null);
                 showToast("Started a fresh bill");
               }}
               className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-1.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
@@ -269,60 +305,43 @@ export default function CrmBillingPage() {
         className="amin-card relative space-y-3 p-4"
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="relative">
-            <Phone className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
+          {/* 1. Customer Name First (with Autocomplete Dropdown) */}
+          <div ref={custBoxRef} className="relative">
+            <User className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
             <input
-              type="tel"
-              inputMode="numeric"
-              value={customerPhone}
-              onChange={(e) => updateCustomerPhone(e.target.value)}
-              placeholder="Customer Phone (10 digits or blank)"
+              type="text"
+              autoCapitalize="words"
+              value={customerName}
+              onFocus={() => setActiveCustDropdown("NAME")}
+              onChange={(e) => {
+                setCustomerName(toTitleCaseName(e.target.value));
+                setActiveCustDropdown("NAME");
+              }}
+              placeholder="Customer Name"
               className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
             />
+            {activeCustDropdown === "NAME" &&
+              renderCustomerDropdown(matchingByName)}
           </div>
-          <div ref={custBoxRef} className="relative flex gap-2">
+
+          {/* 2. Customer Phone Second (with Autocomplete Dropdown + Quick Save) */}
+          <div ref={phoneBoxRef} className="relative flex gap-2">
             <div className="relative flex-1">
-              <User className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
+              <Phone className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
               <input
-                type="text"
-                autoCapitalize="words"
-                value={customerName}
-                onFocus={() => setCustDropdownOpen(true)}
+                type="tel"
+                inputMode="numeric"
+                value={customerPhone}
+                onFocus={() => setActiveCustDropdown("PHONE")}
                 onChange={(e) => {
-                  setCustomerName(toTitleCaseName(e.target.value));
-                  setCustDropdownOpen(true);
+                  updateCustomerPhone(e.target.value);
+                  setActiveCustDropdown("PHONE");
                 }}
-                placeholder="Customer Name"
+                placeholder="Customer Phone (10 digits or blank)"
                 className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
               />
-
-              {custDropdownOpen && matchingCustomers.length > 0 && (
-                <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-[4px] border border-[#C5A059]/60 bg-white shadow-xl divide-y divide-[#E5DFD3]">
-                  {matchingCustomers.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        selectCustomerForBill(c);
-                        setCustDropdownOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[#F9F6F0]"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-[#121212]">
-                          {c.name}
-                        </p>
-                        <p className="font-mono text-[10.5px] text-[#666666]">
-                          {c.phone}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-[4px] bg-[#F4EFE4] px-2 py-0.5 text-[10px] font-semibold text-[#121212]">
-                        {c.visitsCount} visits
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              {activeCustDropdown === "PHONE" &&
+                renderCustomerDropdown(matchingByPhone)}
             </div>
             {canQuickSaveCustomer && (
               <button
