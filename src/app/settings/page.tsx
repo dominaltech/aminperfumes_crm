@@ -340,7 +340,7 @@ export default function CrmSettingsPage() {
         </p>
       </section>
 
-      {/* Admin-Only Boutique Settings & Manager Access Toggles */}
+      {/* Admin-Only Store Settings & Manager Access Toggles */}
       {isAdmin && (
         <form
           onSubmit={handleSaveAdminSettings}
@@ -351,13 +351,13 @@ export default function CrmSettingsPage() {
               Admin Controls &amp; Manager Visibility Toggles
             </h2>
             <p className="text-[11px] text-[#666666]">
-              Changes sync live across CRM and Admin Portal
+              Changes sync live across CRM and Store Admin Portal
             </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="font-semibold">Boutique Name</label>
+              <label className="font-semibold">Shop Name</label>
               <input
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
@@ -372,16 +372,8 @@ export default function CrmSettingsPage() {
                 className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-2 focus:border-[#C5A059] focus:bg-white"
               />
             </div>
-            <div>
-              <label className="font-semibold">GSTIN</label>
-              <input
-                value={gstin}
-                onChange={(e) => setGstin(e.target.value)}
-                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-2 focus:border-[#C5A059] focus:bg-white"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Address</label>
+            <div className="sm:col-span-2">
+              <label className="font-semibold">Shop Address</label>
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
@@ -435,7 +427,7 @@ export default function CrmSettingsPage() {
           >
             {saving
               ? "Saving Settings..."
-              : "Save Boutique & Manager Settings"}
+              : "Save Store & Manager Settings"}
           </button>
         </form>
       )}

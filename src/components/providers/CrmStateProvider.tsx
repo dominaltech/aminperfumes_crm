@@ -42,11 +42,12 @@ const OFFLINE_SNAPSHOT_KEY = "amin_crm_offline_snapshot_v1";
 
 const DEFAULT_SETTINGS: ShopSettings = {
   shopName: "AMIN Perfumes",
-  address: "42 Heritage Colaba Causeway, Mumbai 400001",
-  phone: "+91 98201 55410",
-  gstin: "27AABCA8942K1Z5",
+  address:
+    "Shop No.5, Rahat Central Park, Siddheshwar Peth, Kidwai Chowk, Solapur-413001.",
+  phone: "7020754990 / 9850517086",
+  gstin: "",
   invoiceFooter:
-    "Thank you for choosing AMIN Perfumes. Pure concentrated attars & fine EDPs.",
+    "Thank you for choosing AMIN Perfumes. The Scent of Trust.",
   helperCanDiscount: false,
   managerPermissions: DEFAULT_MANAGER_PERMISSIONS,
 };
@@ -797,9 +798,26 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             items: cart.map((c) => ({ variantId: c.variantId, qty: c.qty })),
           }),
         });
+        const soldMlByProd = new Map<string, number>();
+        for (const it of cart) {
+          soldMlByProd.set(
+            it.productId,
+            (soldMlByProd.get(it.productId) ?? 0) +
+              it.qty * parseMlAmount(it.mlSize)
+          );
+        }
+        setBills((prev) => [created, ...prev]);
+        setProducts((prev) =>
+          prev.map((p) => {
+            const used = soldMlByProd.get(p.id) ?? 0;
+            if (!used) return p;
+            return { ...p, stockMl: Math.max(0, (p.stockMl ?? 0) - used) };
+          })
+        );
         clearBillDraft();
-        await refreshAll();
-        showToast(`Bill ${created.billNo} saved & stock synced!`);
+        showToast(`Bill ${created.billNo} saved!`);
+        // Background refresh so checkout + RawBT print popup triggers immediately
+        window.setTimeout(() => void refreshAll(), 150);
         return created;
       } catch (err) {
         if (err instanceof Error && !err.message.includes("Failed to fetch")) {
@@ -1033,13 +1051,13 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const uploadProductImage = async (file: File) => {
-    const compressed = await compressImageToWebP(file, {
-      maxWidth: 1200,
-      maxHeight: 1200,
-      quality: 0.82,
+    const optimized = await compressImageToWebP(file, {
+      maxWidth: 800,
+      maxHeight: 800,
+      quality: 0.78,
     });
     const fd = new FormData();
-    fd.append("file", compressed);
+    fd.append("file", optimized);
     const res = await crmFetch<{ url: string }>("/storage/upload", {
       method: "POST",
       body: fd,

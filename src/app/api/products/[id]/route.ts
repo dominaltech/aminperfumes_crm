@@ -108,10 +108,37 @@ export async function DELETE(
   const sb = getSupabaseAdmin();
   const { error } = await sb.from("Product").delete().eq("id", id);
   if (error) {
-    return NextResponse.json(
-      { message: "Product has historical order/bill items; toggle Active off instead." },
-      { status: 409 }
-    );
+    const { data: prod } = await sb
+      .from("Product")
+      .select("slug, tags")
+      .eq("id", id)
+      .maybeSingle();
+
+    const existingTags = Array.isArray(prod?.tags) ? (prod.tags as string[]) : [];
+    const nextTags = existingTags.includes("__DELETED__")
+      ? existingTags
+      : [...existingTags, "__DELETED__"];
+
+    const { error: archErr } = await sb
+      .from("Product")
+      .update({
+        isActive: false,
+        tags: nextTags,
+        slug: `${prod?.slug || id}-deleted-${Date.now()}`,
+        updatedAt: new Date().toISOString(),
+      })
+      .eq("id", id);
+
+    if (archErr) {
+      return NextResponse.json(
+        { message: archErr.message || "Could not delete product" },
+        { status: 400 }
+      );
+    }
+    await sb
+      .from("Variant")
+      .update({ isActive: false, stock: 0, updatedAt: new Date().toISOString() })
+      .eq("productId", id);
   }
 
   await logAudit(auth.sub, "DELETE_PRODUCT", "Product", id);

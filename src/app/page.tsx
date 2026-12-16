@@ -23,6 +23,7 @@ import {
   parseMlAmount,
   toTitleCaseName,
 } from "@/lib/format";
+import { dispatchDirectPrintWithLogs } from "@/lib/printer-diagnostics";
 import { OfflineBillRecord, OfflinePaymentMode } from "@/lib/types";
 
 const CATEGORIES = [
@@ -39,6 +40,8 @@ const CATEGORIES = [
 export default function CrmBillingPage() {
   const {
     staffUser,
+    settings,
+    paperWidth,
     products,
     customers,
     customerPhone,
@@ -79,8 +82,8 @@ export default function CrmBillingPage() {
   const [activeCustDropdown, setActiveCustDropdown] = useState<
     "NAME" | "PHONE" | null
   >(null);
-  const [discountType, setDiscountType] = useState<"FLAT" | "PERCENT">("FLAT");
-  const [discountInput, setDiscountInput] = useState("");
+  const [discountPercentInput, setDiscountPercentInput] = useState("");
+  const [discountFlatInput, setDiscountFlatInput] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receiptBill, setReceiptBill] = useState<OfflineBillRecord | null>(
@@ -115,20 +118,13 @@ export default function CrmBillingPage() {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
 
-  const applyDiscountChange = (nextType: "FLAT" | "PERCENT", rawVal: string) => {
-    setDiscountType(nextType);
-    setDiscountInput(rawVal);
-    const num = Number(rawVal) || 0;
-    if (num <= 0) {
-      setDiscount(0);
-      return;
-    }
-    if (nextType === "PERCENT") {
-      const clampedPct = Math.min(100, Math.max(0, num));
-      setDiscount(Math.round((cartSubtotal * clampedPct) / 100));
-    } else {
-      setDiscount(Math.round(Math.max(0, num)));
-    }
+  const applyDualDiscount = (nextPctRaw: string, nextFlatRaw: string) => {
+    setDiscountPercentInput(nextPctRaw);
+    setDiscountFlatInput(nextFlatRaw);
+    const pct = Math.min(100, Math.max(0, Number(nextPctRaw) || 0));
+    const flat = Math.max(0, Number(nextFlatRaw) || 0);
+    const pctRupees = Math.round((cartSubtotal * pct) / 100);
+    setDiscount(Math.round(pctRupees + flat));
   };
 
   if (!canBill) {
@@ -235,10 +231,24 @@ export default function CrmBillingPage() {
       setCheckoutOpen(false);
       setProductDropdownOpen(false);
       setActiveCustDropdown(null);
-      setDiscountType("FLAT");
-      setDiscountInput("");
+      setDiscountPercentInput("");
+      setDiscountFlatInput("");
       setQuery("");
-      setReceiptBill(created);
+
+      const isAndroid =
+        typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
+      if (isAndroid) {
+        // Skip intermediate preview modal on Android and launch RawBT printer confirmation immediately
+        void dispatchDirectPrintWithLogs({
+          kind: "BILL",
+          bill: created,
+          settings,
+          paperWidth,
+          showPrices,
+        });
+      } else {
+        setReceiptBill(created);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save bill");
     } finally {
@@ -276,8 +286,8 @@ export default function CrmBillingPage() {
                 clearBillDraft();
                 setQuery("");
                 setCategory("All");
-                setDiscountType("FLAT");
-                setDiscountInput("");
+                setDiscountPercentInput("");
+                setDiscountFlatInput("");
                 setProductDropdownOpen(false);
                 setActiveCustDropdown(null);
                 showToast("Started a fresh bill");
@@ -697,60 +707,44 @@ export default function CrmBillingPage() {
               ))}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-y border-[#E5DFD3] py-3 text-xs">
-              <div className="min-w-[190px] flex-1">
-                <div className="flex items-center justify-between gap-2">
+            <div className="mt-4 flex flex-wrap items-start justify-between gap-4 border-y border-[#E5DFD3] py-3 text-xs">
+              <div className="min-w-[200px] flex-1 space-y-2">
+                <div>
                   <label className="font-semibold text-[#121212]">
-                    {canDiscount
-                      ? discountType === "PERCENT"
-                        ? "Discount (%)"
-                        : "Discount (₹)"
-                      : "Discount (Restricted)"}
+                    {canDiscount ? "Discount (%)" : "Discount (Restricted)"}
                   </label>
-                  {canDiscount && (
-                    <div className="flex rounded-[4px] border border-[#E5DFD3] bg-white p-0.5 text-[10px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyDiscountChange("FLAT", discount ? String(discount) : "")
-                        }
-                        className={`rounded-[3px] px-2 py-0.5 ${
-                          discountType === "FLAT"
-                            ? "bg-[#121212] text-[#D4AF37]"
-                            : "text-[#666666]"
-                        }`}
-                      >
-                        ₹ Flat
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyDiscountChange("PERCENT", "")}
-                        className={`rounded-[3px] px-2 py-0.5 ${
-                          discountType === "PERCENT"
-                            ? "bg-[#121212] text-[#D4AF37]"
-                            : "text-[#666666]"
-                        }`}
-                      >
-                        % Off
-                      </button>
-                    </div>
-                  )}
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={!canDiscount}
+                    value={discountPercentInput}
+                    onChange={(e) =>
+                      applyDualDiscount(e.target.value, discountFlatInput)
+                    }
+                    placeholder="e.g. 10%"
+                    className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
+                  />
                 </div>
-                <input
-                  type="number"
-                  min={0}
-                  max={discountType === "PERCENT" ? 100 : undefined}
-                  disabled={!canDiscount}
-                  value={discountInput}
-                  onChange={(e) =>
-                    applyDiscountChange(discountType, e.target.value)
-                  }
-                  placeholder={discountType === "PERCENT" ? "e.g. 10%" : "0"}
-                  className="mt-1.5 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
-                />
-                {canDiscount && discount > 0 && discountType === "PERCENT" && (
-                  <p className="mt-1 text-[10.5px] font-semibold text-[#157A4F]">
-                    Deducting {formatINR(discount)} from bill
+                <div>
+                  <label className="font-semibold text-[#121212]">
+                    {canDiscount ? "Flat Discount (₹)" : "Flat Discount (Restricted)"}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!canDiscount}
+                    value={discountFlatInput}
+                    onChange={(e) =>
+                      applyDualDiscount(discountPercentInput, e.target.value)
+                    }
+                    placeholder="e.g. 100"
+                    className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
+                  />
+                </div>
+                {canDiscount && discount > 0 && (
+                  <p className="text-[10.5px] font-semibold text-[#157A4F]">
+                    Total Discount: -{formatINR(discount)}
                   </p>
                 )}
               </div>

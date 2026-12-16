@@ -7,9 +7,8 @@ export interface CompressOptions {
 }
 
 /**
- * Client-side HTML5 <canvas> WebP compressor.
- * Reduces large camera/gallery photos down to ~20-50 KB crisp WebP
- * before uploading to Supabase Storage (~98-99% size reduction).
+ * Fast client-side image optimizer using GPU-accelerated createImageBitmap resize
+ * when supported by the browser (cuts 50MP mobile camera photos down quickly).
  */
 export async function compressImageToWebP(
   file: File,
@@ -22,27 +21,69 @@ export async function compressImageToWebP(
     return file;
   }
 
-  const maxWidth = opts.maxWidth ?? 1200;
-  const maxHeight = opts.maxHeight ?? 1200;
-  const quality = opts.quality ?? 0.82;
+  const maxDim = Math.min(opts.maxWidth ?? 800, opts.maxHeight ?? 800);
+  const quality = opts.quality ?? 0.78;
 
   try {
-    const imgUrl = URL.createObjectURL(file);
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("Image decode failed"));
-      el.src = imgUrl;
-    });
-    URL.revokeObjectURL(imgUrl);
+    let source: CanvasImageSource;
+    let targetW = maxDim;
+    let targetH = maxDim;
 
-    let targetW = img.naturalWidth || maxWidth;
-    let targetH = img.naturalHeight || maxHeight;
-
-    if (targetW > maxWidth || targetH > maxHeight) {
-      const ratio = Math.min(maxWidth / targetW, maxHeight / targetH);
-      targetW = Math.max(1, Math.round(targetW * ratio));
-      targetH = Math.max(1, Math.round(targetH * ratio));
+    if (typeof createImageBitmap === "function") {
+      try {
+        const probe = await createImageBitmap(file);
+        const w = probe.width || maxDim;
+        const h = probe.height || maxDim;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          targetW = Math.max(1, Math.round(w * ratio));
+          targetH = Math.max(1, Math.round(h * ratio));
+          probe.close();
+          source = await createImageBitmap(file, {
+            resizeWidth: targetW,
+            resizeHeight: targetH,
+            resizeQuality: "medium",
+          });
+        } else {
+          targetW = w;
+          targetH = h;
+          source = probe;
+        }
+      } catch {
+        const imgUrl = URL.createObjectURL(file);
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("Image decode failed"));
+          el.src = imgUrl;
+        });
+        URL.revokeObjectURL(imgUrl);
+        targetW = img.naturalWidth || maxDim;
+        targetH = img.naturalHeight || maxDim;
+        if (targetW > maxDim || targetH > maxDim) {
+          const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+          targetW = Math.max(1, Math.round(targetW * ratio));
+          targetH = Math.max(1, Math.round(targetH * ratio));
+        }
+        source = img;
+      }
+    } else {
+      const imgUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Image decode failed"));
+        el.src = imgUrl;
+      });
+      URL.revokeObjectURL(imgUrl);
+      targetW = img.naturalWidth || maxDim;
+      targetH = img.naturalHeight || maxDim;
+      if (targetW > maxDim || targetH > maxDim) {
+        const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+        targetW = Math.max(1, Math.round(targetW * ratio));
+        targetH = Math.max(1, Math.round(targetH * ratio));
+      }
+      source = img;
     }
 
     const canvas = document.createElement("canvas");
@@ -51,9 +92,10 @@ export async function compressImageToWebP(
     const ctx = canvas.getContext("2d");
     if (!ctx) return file;
 
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    ctx.drawImage(source, 0, 0, targetW, targetH);
+    if ("close" in source && typeof source.close === "function") {
+      source.close();
+    }
 
     const blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((b) => resolve(b), "image/webp", quality);
@@ -73,4 +115,3 @@ export async function compressImageToWebP(
     return file;
   }
 }
-

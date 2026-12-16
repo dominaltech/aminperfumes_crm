@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   Copy,
   Edit3,
   History,
@@ -70,6 +71,8 @@ export default function CrmStockPage() {
   const [mlMode, setMlMode] = useState<"DELTA" | "SET">("DELTA");
   const [mlAmountStr, setMlAmountStr] = useState("100");
   const [mlNote, setMlNote] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Add / Edit Product modal (supports Single & Bulk Add + compressed WebP upload)
   const [prodModalOpen, setProdModalOpen] = useState(false);
@@ -209,7 +212,7 @@ export default function CrmStockPage() {
     try {
       const url = await uploadProductImage(file);
       setPImageUrl(url);
-      showToast("Product photo compressed & saved");
+      showToast("Product photo saved");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Image upload failed");
     } finally {
@@ -232,7 +235,7 @@ export default function CrmStockPage() {
           r.key === rowKey ? { ...r, imageUrl: url, uploading: false } : r
         )
       );
-      showToast("Row photo compressed & saved");
+      showToast("Row photo saved");
     } catch (err) {
       setBulkRows((prev) =>
         prev.map((r) => (r.key === rowKey ? { ...r, uploading: false } : r))
@@ -532,17 +535,7 @@ export default function CrmStockPage() {
                       {isAdmin && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await deleteProduct(prod.id);
-                            } catch (err) {
-                              showToast(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Cannot delete product"
-                              );
-                            }
-                          }}
+                          onClick={() => setDeleteTarget(prod)}
                           aria-label={`Delete ${prod.name}`}
                           className="rounded-[4px] border border-[#B91C1C]/25 p-1.5 text-[#B91C1C] hover:bg-[#B91C1C]/10"
                         >
@@ -771,8 +764,7 @@ export default function CrmStockPage() {
                     : "Add New Fragrance"}
                 </h2>
                 <p className="text-[11px] text-[#666666]">
-                  Photos automatically compress for fast loading &amp; cloud
-                  sync
+                  Upload from camera or phone gallery &middot; syncs across store
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -822,22 +814,37 @@ export default function CrmStockPage() {
                     className="h-16 w-16 shrink-0 rounded-[4px] border border-[#E5DFD3] bg-[#F4EFE4] object-cover"
                   />
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] bg-[#121212] px-3 py-1.5 text-[11px] font-bold text-[#D4AF37] hover:bg-neutral-800">
-                      <Upload className="h-3.5 w-3.5" />
-                      {uploadingSingleImg
-                        ? "Compressing & Uploading..."
-                        : "Upload Photo"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingSingleImg}
-                        onChange={(e) => {
-                          void handleSinglePhotoUpload(e.target.files?.[0]);
-                          e.target.value = "";
-                        }}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] bg-[#121212] px-3 py-1.5 text-[11px] font-bold text-[#D4AF37] hover:bg-neutral-800">
+                        <Upload className="h-3.5 w-3.5" />
+                        {uploadingSingleImg ? "Uploading..." : "Upload Photo"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingSingleImg}
+                          onChange={(e) => {
+                            void handleSinglePhotoUpload(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]">
+                        <Camera className="h-3.5 w-3.5" />
+                        Camera
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          disabled={uploadingSingleImg}
+                          onChange={(e) => {
+                            void handleSinglePhotoUpload(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                     <input
                       type="text"
                       value={pImageUrl}
@@ -1047,6 +1054,24 @@ export default function CrmStockPage() {
                               className="hidden"
                             />
                           </label>
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-2 py-1 text-[10px] font-bold text-[#121212] hover:border-[#121212]">
+                            <Camera className="h-3 w-3" />
+                            Camera
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              disabled={row.uploading}
+                              onChange={(e) => {
+                                void handleBulkPhotoUpload(
+                                  row.key,
+                                  e.target.files?.[0]
+                                );
+                                e.target.value = "";
+                              }}
+                              className="hidden"
+                            />
+                          </label>
                           <span className="text-[10px] font-bold text-[#666666]">
                             #{idx + 1}
                           </span>
@@ -1220,6 +1245,72 @@ export default function CrmStockPage() {
                 </button>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Product Popup */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm space-y-4 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-xs text-[#121212] shadow-2xl">
+            <div className="flex items-start justify-between gap-2 border-b border-[#E5DFD3] pb-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-[#121212]">
+                  Delete Product?
+                </h2>
+                <p className="mt-0.5 text-[11px] text-[#666666]">
+                  Are you sure you want to delete{" "}
+                  <strong className="text-[#121212]">
+                    {deleteTarget.name}
+                  </strong>
+                  ?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Cancel delete"
+                className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="rounded-[4px] border border-[#B91C1C]/20 bg-white px-3 py-2 text-[11px] text-[#666666]">
+              This removes the perfume from Inventory, Counter POS, and the
+              online store while keeping past bills intact.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 rounded-[4px] border border-[#E5DFD3] bg-white py-2.5 font-bold text-[#121212] hover:border-[#121212]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    await deleteProduct(deleteTarget.id);
+                    setDeleteTarget(null);
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not delete product"
+                    );
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="flex-1 rounded-[4px] bg-[#B91C1C] py-2.5 font-bold uppercase text-white hover:opacity-90 disabled:opacity-50"
+              >
+                {deleting ? "Deleting..." : "Yes, Delete"}
+              </button>
+            </div>
           </div>
         </div>
       )}

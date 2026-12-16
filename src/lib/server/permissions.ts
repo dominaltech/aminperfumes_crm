@@ -61,11 +61,12 @@ export async function getShopSettingsServer() {
   return {
     id: "default",
     shopName: "AMIN Perfumes",
-    address: "42 Heritage Colaba Causeway, Mumbai 400001",
-    phone: "+91 98201 55410",
-    gstin: "27AABCA8942K1Z5",
+    address:
+      "Shop No.5, Rahat Central Park, Siddheshwar Peth, Kidwai Chowk, Solapur-413001.",
+    phone: "7020754990 / 9850517086",
+    gstin: "",
     invoiceFooter:
-      "Thank you for choosing AMIN Perfumes. Pure concentrated attars & fine EDPs crafted in small batches.",
+      "Thank you for choosing AMIN Perfumes. The Scent of Trust.",
     helperCanDiscount: false,
     managerPermissions: { ...DEFAULT_MANAGER_PERMISSIONS },
   };

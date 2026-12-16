@@ -116,7 +116,7 @@ export default function CrmCustomersPage() {
           </span>
           <div>
             <h1 className="font-serif text-xl font-bold text-white sm:text-2xl">
-              Boutique Customers
+              AMIN Perfumes Customers
             </h1>
             <p className="text-xs text-[#C5A059]">
               Create, update, and look up loyal clientele profiles

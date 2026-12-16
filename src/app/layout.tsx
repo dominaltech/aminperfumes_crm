@@ -6,7 +6,7 @@ import { CrmShell } from "@/components/CrmShell";
 export const metadata: Metadata = {
   title: "AMIN Perfumes — Billing CRM PWA",
   description:
-    "Installable POS Counter Billing, Thermal Receipt Printing & Boutique Operations CRM",
+    "AMIN Perfumes — The Scent of Trust. Installable POS Counter Billing & Thermal Receipt CRM",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

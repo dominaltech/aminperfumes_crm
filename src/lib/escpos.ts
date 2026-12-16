@@ -104,7 +104,7 @@ export function buildReceiptEscPosBase64(
   const divider = "-".repeat(cols);
   const b: number[] = [];
 
-  // Initialize printer (ESC @)
+  // Initialize printer immediately with zero top whitespace
   b.push(0x1b, 0x40);
 
   // Center + Bold + Double Size Shop Name
@@ -118,20 +118,18 @@ export function buildReceiptEscPosBase64(
     pushText(b, line);
   }
 
-  // Normal size, centered metadata
+  // Normal size, centered tagline, address & phone (NO GSTIN)
   b.push(0x1d, 0x21, 0x00);
   b.push(0x1b, 0x45, 0x00);
+  pushText(b, "The Scent of Trust");
   for (const line of wrapThermalText(settings.address, cols)) {
     pushText(b, line);
   }
-  for (const line of wrapThermalText(
-    `Ph: ${settings.phone} | GSTIN: ${settings.gstin}`,
-    cols
-  )) {
+  for (const line of wrapThermalText(`Ph: ${settings.phone}`, cols)) {
     pushText(b, line);
   }
 
-  // Left align receipt body
+  // Left align receipt metadata (NO Staff name)
   b.push(0x1b, 0x61, 0x00);
   pushText(b, divider);
   for (const line of wrapThermalText(`Bill No : ${bill.billNo}`, cols)) {
@@ -148,9 +146,6 @@ export function buildReceiptEscPosBase64(
   }
   if (bill.customerPhone && bill.customerPhone !== "Walk-in") {
     pushText(b, `Phone   : ${toAscii(bill.customerPhone)}`);
-  }
-  for (const line of wrapThermalText(`Staff   : ${bill.createdBy}`, cols)) {
-    pushText(b, line);
   }
   if (bill.note) {
     for (const line of wrapThermalText(`Note    : ${bill.note}`, cols)) {
@@ -227,16 +222,25 @@ export function buildReceiptEscPosBase64(
   }
 
   pushText(b, divider);
-  b.push(0x1b, 0x61, 0x01); // center footer
+  b.push(0x1b, 0x61, 0x01);
   for (const line of wrapThermalText(settings.invoiceFooter, cols)) {
     pushText(b, line);
   }
 
-  // Feed 4 blank lines & Partial Cut (GS V 66 3)
-  b.push(0x0a, 0x0a, 0x0a, 0x0a);
+  // Left: Website | Right: Instagram cleanly on one line
+  b.push(0x1b, 0x61, 0x00);
+  const socialRows =
+    cols >= 40
+      ? formatThermalTwoCol("Web: aminperfumes.in", "IG: @aminperfumesin", cols)
+      : formatThermalTwoCol("aminperfumes.in", "@aminperfumesin", cols);
+  for (const r of socialRows) {
+    pushText(b, r);
+  }
+
+  // Minimal bottom feed (2 lines) + Partial Cut (GS V 66 3)
+  b.push(0x0a, 0x0a);
   b.push(0x1d, 0x56, 0x42, 0x03);
 
-  // Optional Cash Drawer pulse (ESC p 0 25 250)
   if (options.openDrawer) {
     b.push(0x1b, 0x70, 0x00, 0x19, 0xfa);
   }
@@ -254,6 +258,7 @@ export function buildTestPrintEscPosBase64(
   b.push(0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01);
   pushText(b, toAscii(settings.shopName).toUpperCase());
   b.push(0x1b, 0x45, 0x00);
+  pushText(b, "The Scent of Trust");
   pushText(b, `PERIPERI BT-802 (${paperWidth} / ${cols} COLS)`);
   b.push(0x1b, 0x61, 0x00);
   pushText(b, divider);
@@ -267,9 +272,12 @@ export function buildTestPrintEscPosBase64(
     pushText(b, r);
   }
   pushText(b, divider);
-  b.push(0x1b, 0x61, 0x01);
-  pushText(b, "Alignment OK - Ready for Counter Bills");
-  b.push(0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x03);
+  for (const r of cols >= 40
+    ? formatThermalTwoCol("Web: aminperfumes.in", "IG: @aminperfumesin", cols)
+    : formatThermalTwoCol("aminperfumes.in", "@aminperfumesin", cols)) {
+    pushText(b, r);
+  }
+  b.push(0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x03);
   return bytesToBase64(b);
 }
 
@@ -290,10 +298,9 @@ export function buildPlainReceiptText(
   for (const l of wrapThermalText(settings.shopName.toUpperCase(), cols)) {
     lines.push(l);
   }
+  lines.push("The Scent of Trust");
   for (const l of wrapThermalText(settings.address, cols)) lines.push(l);
-  for (const l of wrapThermalText(`Ph: ${settings.phone} | GSTIN: ${settings.gstin}`, cols)) {
-    lines.push(l);
-  }
+  for (const l of wrapThermalText(`Ph: ${settings.phone}`, cols)) lines.push(l);
   lines.push(divider);
   lines.push(...wrapThermalText(`Bill No : ${bill.billNo}`, cols));
   lines.push(...wrapThermalText(`Date    : ${formatDateIST(bill.createdAt)}`, cols));
@@ -301,7 +308,6 @@ export function buildPlainReceiptText(
   if (bill.customerPhone && bill.customerPhone !== "Walk-in") {
     lines.push(`Phone   : ${toAscii(bill.customerPhone)}`);
   }
-  lines.push(...wrapThermalText(`Staff   : ${bill.createdBy}`, cols));
   if (bill.note) lines.push(...wrapThermalText(`Note    : ${bill.note}`, cols));
   lines.push(divider);
   for (const item of bill.items) {
@@ -330,6 +336,10 @@ export function buildPlainReceiptText(
   }
   lines.push(divider);
   lines.push(...wrapThermalText(settings.invoiceFooter, cols));
+  lines.push(
+    ...(cols >= 40
+      ? formatThermalTwoCol("Web: aminperfumes.in", "IG: @aminperfumesin", cols)
+      : formatThermalTwoCol("aminperfumes.in", "@aminperfumesin", cols))
+  );
   return lines.join("\n");
 }
-

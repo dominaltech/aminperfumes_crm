@@ -46,8 +46,8 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
           >
             AMIN
           </h1>
-          <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.32em] text-[#D4AF37]">
-            Boutique Billing CRM
+          <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.28em] text-[#D4AF37]">
+            The Scent of Trust
           </p>
         </div>
 

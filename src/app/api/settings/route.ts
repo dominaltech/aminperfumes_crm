@@ -35,7 +35,7 @@ export async function PATCH(req: NextRequest) {
   }
   if (auth.role !== "ADMIN") {
     return NextResponse.json(
-      { message: "Only Admin can modify boutique settings & manager permissions" },
+      { message: "Only Admin can modify store settings & manager permissions" },
       { status: 403 }
     );
   }

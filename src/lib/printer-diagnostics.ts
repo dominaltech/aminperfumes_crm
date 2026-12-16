@@ -512,108 +512,67 @@ export async function dispatchDirectPrintWithLogs(params: {
     raw: `os=Android; online=${navigator.onLine}; secure=${window.isSecureContext}; ua=${ua}`,
   });
 
-  // Step 3: Try silent WebSocket bridge (ws://127.0.0.1:40213) first if RawBT service is listening
-  const wsRes = await probeRawBtWebSocket(bytes);
-  if (wsRes.sent) {
-    appendPrinterLog({
-      level: "OK",
-      step: "STEP 3 · RAWBT SOCKET",
-      summary: `${label}: Sent directly to RawBT socket (127.0.0.1:40213). Check if paper printed from BT-802.`,
-      raw: wsRes.rawDetail,
-    });
-    saveLastDispatchStatus({
-      level: "OK",
-      summary: `${label}: Sent via RawBT Socket (${bytes.length} bytes)`,
-      timestamp: nowIso(),
-    });
-    return {
-      ok: true,
-      status: "OK",
-      message: "Sent receipt directly to RawBT printer service.",
-    };
-  }
-
-  appendPrinterLog({
-    level: "INFO",
-    step: "STEP 3 · RAWBT SOCKET",
-    summary:
-      "Local socket 40213 not listening -> Switching to Android RawBT App Intent",
-    raw: wsRes.rawDetail,
-  });
-
-  // Step 4: Fire rawbt:base64,... Intent and monitor if Android switches focus to RawBT
+  // Step 3: Fire Android RawBT App Intent immediately (0ms delay for instant popup)
   const rawBtUrl = buildRawBtUri(b64);
-  const intentOutcome = await new Promise<"HANDED_OFF" | "STAYED_IN_APP">(
-    (resolve) => {
-      let leftApp = false;
-      const markLeft = () => {
-        if (document.visibilityState === "hidden" || !document.hasFocus()) {
-          leftApp = true;
-        }
-      };
-      const onVis = () => markLeft();
-      const onBlur = () => {
-        leftApp = true;
-      };
-      document.addEventListener("visibilitychange", onVis);
-      window.addEventListener("blur", onBlur);
-
-      try {
-        const a = document.createElement("a");
-        a.href = rawBtUrl;
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-        window.setTimeout(() => a.remove(), 200);
-      } catch {
-        window.location.href = rawBtUrl;
-      }
-
-      window.setTimeout(() => {
-        document.removeEventListener("visibilitychange", onVis);
-        window.removeEventListener("blur", onBlur);
-        resolve(leftApp ? "HANDED_OFF" : "STAYED_IN_APP");
-      }, 1400);
+  let leftApp = false;
+  const onVis = () => {
+    if (document.visibilityState === "hidden" || !document.hasFocus()) {
+      leftApp = true;
     }
-  );
+  };
+  const onBlur = () => {
+    leftApp = true;
+  };
+  document.addEventListener("visibilitychange", onVis);
+  window.addEventListener("blur", onBlur);
 
-  if (intentOutcome === "HANDED_OFF") {
-    appendPrinterLog({
-      level: "OK",
-      step: "STEP 4 · RAWBT INTENT",
-      summary: `${label}: Android handed print job to RawBT app! If paper still did not print, check BT-802 power, Bluetooth pairing (PIN 0000), paper roll cover, or press BT-802 power 3x for ESC/POS Receipt mode.`,
-      raw: `intent=rawbt:base64; focusTransferred=true; bytes=${bytes.length}`,
-    });
-    saveLastDispatchStatus({
-      level: "OK",
-      summary: `${label}: Handed to RawBT on Android (${bytes.length} bytes)`,
-      timestamp: nowIso(),
-    });
-    return {
-      ok: true,
-      status: "OK",
-      message: "Sent ESC/POS receipt to RawBT on Android.",
-    };
+  try {
+    const a = document.createElement("a");
+    a.href = rawBtUrl;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => a.remove(), 200);
+  } catch {
+    window.location.href = rawBtUrl;
   }
 
-  appendPrinterLog({
-    level: "NOT_OK",
-    step: "STEP 4 · RAWBT INTENT",
-    summary:
-      "Browser stayed in focus — RawBT did NOT respond to rawbt: intent. Possible causes: (1) RawBT app is not installed from Play Store, (2) Mobile browser/PWA blocked custom scheme intent, or (3) Use 'System Print / PDF' and pick RawBT Print Service instead.",
-    raw: `intent=rawbt:base64; focusTransferred=false; visibilityState=${document.visibilityState}; hasFocus=${document.hasFocus()}`,
-  });
-  saveLastDispatchStatus({
-    level: "NOT_OK",
-    summary:
-      "RawBT did not open — install RawBT app or tap System Print / PDF",
-    timestamp: nowIso(),
-  });
+  // Record intent handoff outcome cleanly in background without slowing RawBT popup
+  window.setTimeout(() => {
+    document.removeEventListener("visibilitychange", onVis);
+    window.removeEventListener("blur", onBlur);
+    if (leftApp) {
+      appendPrinterLog({
+        level: "OK",
+        step: "STEP 3 · RAWBT INTENT",
+        summary: `${label}: Handed directly to RawBT app! If paper did not print, check BT-802 power, pairing (PIN 0000), paper roll, or press power 3x for Receipt ESC/POS mode.`,
+        raw: `intent=rawbt:base64; focusTransferred=true; bytes=${bytes.length}`,
+      });
+      saveLastDispatchStatus({
+        level: "OK",
+        summary: `${label}: Handed to RawBT on Android (${bytes.length} bytes)`,
+        timestamp: nowIso(),
+      });
+    } else {
+      appendPrinterLog({
+        level: "NOT_OK",
+        step: "STEP 3 · RAWBT INTENT",
+        summary:
+          "RawBT did not take focus — install RawBT from Play Store or check permissions.",
+        raw: `intent=rawbt:base64; focusTransferred=false; visibilityState=${document.visibilityState}; hasFocus=${document.hasFocus()}`,
+      });
+      saveLastDispatchStatus({
+        level: "NOT_OK",
+        summary: "RawBT did not open — check RawBT app installation",
+        timestamp: nowIso(),
+      });
+    }
+  }, 900);
+
   return {
-    ok: false,
-    status: "NOT_OK",
-    message:
-      "RawBT did not open. Check logs at bottom of Settings or try System Print / PDF.",
+    ok: true,
+    status: "OK",
+    message: "Opening RawBT printer confirmation...",
   };
 }
 

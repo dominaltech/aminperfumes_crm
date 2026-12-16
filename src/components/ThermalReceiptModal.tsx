@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Copy, Printer, Smartphone, X } from "lucide-react";
+import { Copy, Globe, Printer, Smartphone, X } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { buildPlainReceiptText } from "@/lib/escpos";
@@ -11,6 +11,25 @@ import {
   dispatchDirectPrintWithLogs,
 } from "@/lib/printer-diagnostics";
 import { OfflineBillRecord } from "@/lib/types";
+
+function InstagramSvg({ className = "h-3 w-3" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
 
 export function ThermalReceiptModal({
   bill,
@@ -99,40 +118,42 @@ export function ThermalReceiptModal({
           </div>
         </div>
 
-        {/* Overflow-safe receipt preview container */}
-        <div className="mt-3 w-full overflow-x-auto">
+        {/* Overflow-safe receipt preview container with tightened top/bottom edges */}
+        <div className="mt-2.5 w-full overflow-x-auto">
           <div
             id="thermal-print-sheet"
-            className={`print-only-sheet mx-auto w-full border border-dashed border-neutral-400 bg-white p-3 font-mono text-[10.5px] leading-snug text-black break-words ${
+            className={`print-only-sheet mx-auto w-full border border-dashed border-neutral-400 bg-white px-3 py-2 font-mono text-[10.5px] leading-snug text-black break-words ${
               paperWidth === "58mm" ? "max-w-[232px]" : "max-w-[302px]"
             }`}
           >
-            <div className="border-b border-dashed border-neutral-400 pb-2 text-center">
+            <div className="border-b border-dashed border-neutral-400 pb-1.5 text-center">
               <AminBrandLogo
                 variant="compact"
-                className="mx-auto mb-1 h-9 w-auto text-black"
+                className="mx-auto mb-0.5 h-8 w-auto text-black"
               />
-              <p className="text-xs font-bold uppercase tracking-wider">
+              <p className="text-xs font-bold uppercase tracking-wider leading-tight">
                 {settings.shopName}
               </p>
-              <p className="text-[9.5px]">{settings.address}</p>
-              <p className="text-[9px]">
-                Ph: {settings.phone} | GSTIN: {settings.gstin}
+              <p className="text-[9px] font-semibold uppercase tracking-widest text-neutral-700">
+                The Scent of Trust
               </p>
+              <p className="mt-0.5 text-[9px] leading-tight">
+                {settings.address}
+              </p>
+              <p className="text-[9px]">Ph: {settings.phone}</p>
             </div>
 
-            <div className="my-2 space-y-0.5 border-b border-dashed border-neutral-400 pb-2 text-[9.5px]">
+            <div className="my-1.5 space-y-0.5 border-b border-dashed border-neutral-400 pb-1.5 text-[9.5px]">
               <p className="truncate">Bill No : {bill.billNo}</p>
               <p>Date    : {formatDateIST(bill.createdAt)}</p>
               <p>Customer: {bill.customerName}</p>
               {bill.customerPhone !== "Walk-in" && (
                 <p>Phone   : {bill.customerPhone}</p>
               )}
-              <p>Staff   : {bill.createdBy}</p>
               {bill.note && <p>Note    : {bill.note}</p>}
             </div>
 
-            <div className="space-y-1.5 border-b border-dashed border-neutral-400 pb-2 text-[9.5px]">
+            <div className="space-y-1 border-b border-dashed border-neutral-400 pb-1.5 text-[9.5px]">
               {bill.items.map((item) => (
                 <div key={item.variantId}>
                   <div className="flex items-start justify-between gap-2 font-semibold">
@@ -154,7 +175,7 @@ export function ThermalReceiptModal({
               ))}
             </div>
 
-            <div className="mt-2 space-y-1 text-[10px]">
+            <div className="mt-1.5 space-y-1 text-[10px]">
               {showPrices ? (
                 <>
                   <div className="flex justify-between gap-2">
@@ -185,14 +206,24 @@ export function ThermalReceiptModal({
               )}
             </div>
 
-            <p className="mt-2.5 border-t border-dashed border-neutral-400 pt-2 text-center text-[9px] text-neutral-600">
+            <p className="mt-2 border-t border-dashed border-neutral-400 pt-1.5 text-center text-[9px] text-neutral-700">
               {settings.invoiceFooter}
             </p>
+
+            {/* Left: Website SVG + aminperfumes.in | Right: Instagram SVG + @aminperfumesin */}
+            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-dashed border-neutral-300 pt-1.5 text-[9px] font-bold text-black">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <Globe className="h-3 w-3 shrink-0" /> aminperfumes.in
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <InstagramSvg className="h-3 w-3 shrink-0" /> @aminperfumesin
+              </span>
+            </div>
           </div>
         </div>
 
         {/* Android Direct Print (RawBT -> PeriPeri BT-802) + System Print fallback */}
-        <div className="no-print mt-4 space-y-2">
+        <div className="no-print mt-3 space-y-2">
           <button
             type="button"
             disabled={printing}
@@ -201,7 +232,7 @@ export function ThermalReceiptModal({
           >
             <Smartphone className="h-4 w-4" />{" "}
             {printing
-              ? "Sending to BT-802..."
+              ? "Opening Printer..."
               : `Direct Print (${paperWidth} BT-802)`}
           </button>
 

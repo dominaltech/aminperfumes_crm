@@ -38,7 +38,11 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json(
-    (data ?? []).map((p) => {
+    (data ?? [])
+      .filter(
+        (p) => !(Array.isArray(p.tags) && (p.tags as string[]).includes("__DELETED__"))
+      )
+      .map((p) => {
       const variants = ((p.variants ?? []) as Array<Record<string, unknown>>)
         .filter((v) => v.isActive !== false)
         .slice()

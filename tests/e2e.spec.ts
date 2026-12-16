@@ -16,6 +16,8 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(
       page.getByRole("img", { name: /AMIN Perfumes Official Logo/i })
     ).toBeVisible();
+    await expect(page.getByText(/The Scent of Trust/i)).toBeVisible();
+    await expect(page.getByText(/Boutique/i)).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: /Admin Login/i })
     ).toBeVisible();
@@ -180,14 +182,24 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.getByRole("button", { name: /Stock Ledger/i }).click();
     await expect(page.getByText(/MANUAL_ADJUST/i).first()).toBeVisible();
 
-    // Test Single & Bulk Add Product modals
+    // Test Single & Bulk Add Product modals (Camera + Upload Photo, zero "compress" text)
     await page.getByRole("button", { name: /^Bulk Add$/i }).click();
     await expect(
       page.getByText(/Add multiple fragrances with 3ml \/ 6ml \/ 12ml sizes/i)
     ).toBeVisible();
     await page.getByRole("button", { name: /^Single$/i }).click();
     await expect(page.getByText(/Upload Photo/i)).toBeVisible();
+    await expect(page.getByText(/^Camera$/i)).toBeVisible();
+    await expect(page.locator('input[capture="environment"]').first()).toBeAttached();
+    await expect(page.getByText(/compress/i)).toHaveCount(0);
     await page.getByRole("button", { name: /Close modal/i }).click();
+
+    // Verify Trash delete opens confirmation popup (then cancel safely)
+    await page.getByRole("button", { name: /^Inventory/i }).click();
+    await page.getByRole("button", { name: /^Delete /i }).first().click();
+    await expect(page.getByText(/Delete Product\?/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Cancel$/i }).click();
+    await expect(page.getByText(/Delete Product\?/i)).toHaveCount(0);
 
     // Test Dashboard quick filters & custom calendar
     await page.goto("/dashboard");
@@ -285,15 +297,20 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await firstVariantBtn.click();
     await page.getByRole("button", { name: /Review & Print/i }).click();
 
-    // Toggle % Off discount mode & verify deduction preview
-    await page.getByRole("button", { name: /% Off/i }).click();
+    // Verify BOTH % and Flat discount boxes can be used individually or together
     await page.getByPlaceholder("e.g. 10%").fill("10");
-    await expect(page.getByText(/Deducting ₹/i)).toBeVisible();
-    await page.getByRole("button", { name: /₹ Flat/i }).click();
-    await page.locator('input[placeholder="0"]').fill("0");
+    await page.getByPlaceholder("e.g. 100").fill("5");
+    await expect(page.getByText(/Total Discount: -₹/i)).toBeVisible();
+    await page.getByPlaceholder("e.g. 10%").fill("");
+    await page.getByPlaceholder("e.g. 100").fill("");
 
     await page.getByRole("button", { name: /Save Bill & Print Receipt/i }).click();
     await expect(page.getByText("Thermal Receipt")).toBeVisible();
+    await expect(page.getByText(/The Scent of Trust/i).first()).toBeVisible();
+    await expect(page.getByText(/aminperfumes\.in/i)).toBeVisible();
+    await expect(page.getByText(/@aminperfumesin/i)).toBeVisible();
+    await expect(page.getByText(/GSTIN/i)).toHaveCount(0);
+    await expect(page.getByText(/Staff\s*:/i)).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: /Direct Print/i })
     ).toBeVisible();
