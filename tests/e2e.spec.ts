@@ -170,10 +170,11 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(page.getByText(/ml available/i).first()).toBeVisible();
     await expect(page.getByText(/-\d+ ml \/ sale/i).first()).toBeVisible();
 
-    // Verify Inventory filter tabs: All Items -> Attars -> Perfumes -> Low Stock Only -> Attars (never stuck blank)
+    // Verify Inventory filter tabs: All Items -> Attars -> Perfumes -> Products / Items -> Low Stock Only -> Attars (never stuck blank)
     await page.getByRole("button", { name: /^Attars \(ML\)$/i }).click();
     await expect(page.getByText(/ml available/i).first()).toBeVisible();
     await page.getByRole("button", { name: /^Perfumes \(Bottles\)$/i }).click();
+    await page.getByRole("button", { name: /^Products \/ Items \(Pcs\)$/i }).click();
     await page.getByRole("button", { name: /^Low Stock Only$/i }).click();
     const lowStockHasCardsOrEmpty =
       (await page.getByText(/available/i).count()) > 0 ||
@@ -195,13 +196,15 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.getByRole("button", { name: /Stock Ledger/i }).click();
     await expect(page.getByText(/MANUAL_ADJUST/i).first()).toBeVisible();
 
-    // Test Single & Bulk Add Product modals (Attar ML Pool + Perfume Bottles sections, Camera + Upload Photo)
+    // Test Single & Bulk Add Product modals (Attar ML Pool + Perfume Bottles + Items Pieces, Camera + Upload Photo)
     await page.getByRole("button", { name: /^Bulk Add$/i }).click();
     await expect(page.getByText(/Bulk Section:/i)).toBeVisible();
     await page.getByRole("button", { name: /^Perfumes \(Bottles\)$/i }).last().click();
     await expect(page.getByText(/50ml Bottle/i).first()).toBeVisible();
     await expect(page.getByText(/100ml Bottle/i).first()).toBeVisible();
     await expect(page.getByText(/200ml Bottle/i).first()).toBeVisible();
+    await page.getByRole("button", { name: /^Items \(Pieces\)$/i }).last().click();
+    await expect(page.getByPlaceholder(/Quantity \(Pieces\)/i).first()).toBeVisible();
     await page.getByRole("button", { name: /^Single$/i }).click();
     await expect(page.getByText(/Upload Photo/i)).toBeVisible();
     await expect(page.getByText(/^Camera$/i)).toBeVisible();
@@ -213,6 +216,8 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(
       page.getByText(/Bottle Sizes, Prices & Pieces \(50ml \/ 100ml \/ 200ml\)/i)
     ).toBeVisible();
+    await page.getByRole("button", { name: /Products \/ Items \(Pieces\)/i }).click();
+    await expect(page.getByText(/Item Price & Piece Quantity Stock/i)).toBeVisible();
     await page.getByRole("button", { name: /Attar \(Liters \/ ML Pool\)/i }).click();
     await expect(page.getByText(/Stock Pool \(ml\)/i)).toBeVisible();
     await page.getByRole("button", { name: /Close modal/i }).click();

@@ -14,7 +14,7 @@ export interface CreateProductInput {
   concentration?: string;
   description?: string;
   images?: string[];
-  stockMode?: "ML_POOL" | "BOTTLES";
+  stockMode?: "ML_POOL" | "BOTTLES" | "ITEMS";
   stockMl?: number;
   lowStockMlThreshold?: number;
   isActive?: boolean;
@@ -56,19 +56,24 @@ export async function createProductRecord(
       ? input.images.filter((u) => typeof u === "string" && u.trim())
       : ["/images/prod-oud-elixir.webp"];
 
-  const stockMode = input.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL";
-  const poolMl =
-    stockMode === "BOTTLES"
-      ? 0
-      : input.stockMl !== undefined
-      ? Math.max(0, Math.floor(Number(input.stockMl) || 0))
-      : input.variants.reduce(
-          (sum, v) =>
-            sum +
-            Math.max(0, Math.floor(Number(v.stock || 0))) *
-              parseMlNumber(v.mlSize),
-          0
-        );
+  const stockMode =
+    input.stockMode === "BOTTLES"
+      ? "BOTTLES"
+      : input.stockMode === "ITEMS"
+      ? "ITEMS"
+      : "ML_POOL";
+  const isPieceMode = stockMode === "BOTTLES" || stockMode === "ITEMS";
+  const poolMl = isPieceMode
+    ? 0
+    : input.stockMl !== undefined
+    ? Math.max(0, Math.floor(Number(input.stockMl) || 0))
+    : input.variants.reduce(
+        (sum, v) =>
+          sum +
+          Math.max(0, Math.floor(Number(v.stock || 0))) *
+            parseMlNumber(v.mlSize),
+        0
+      );
 
   const lowThreshMl = Math.max(
     6,
@@ -79,14 +84,22 @@ export async function createProductRecord(
     slug,
     name: cleanName,
     brand: input.brand?.trim() || "AMIN Signature",
-    category: input.category?.trim() || "Oud",
-    tags: [input.category?.trim() || "Oud"],
+    category: input.category?.trim() || (stockMode === "ITEMS" ? "Items" : "Oud"),
+    tags: [input.category?.trim() || (stockMode === "ITEMS" ? "Items" : "Oud")],
     scentFamily:
       input.scentFamily?.trim() ||
-      (stockMode === "BOTTLES" ? "Eau de Parfum" : "Oud & Woody"),
+      (stockMode === "ITEMS"
+        ? "Fragrance Item"
+        : stockMode === "BOTTLES"
+        ? "Eau de Parfum"
+        : "Oud & Woody"),
     concentration:
       input.concentration?.trim() ||
-      (stockMode === "BOTTLES" ? "Eau de Parfum" : "Extrait de Parfum"),
+      (stockMode === "ITEMS"
+        ? "Retail Item"
+        : stockMode === "BOTTLES"
+        ? "Eau de Parfum"
+        : "Extrait de Parfum"),
     description:
       input.description?.trim() ||
       "Artisanal AMIN Perfumes fine fragrance crafted in small batches.",
@@ -118,10 +131,9 @@ export async function createProductRecord(
 
   for (const v of input.variants) {
     const mlVal = parseMlNumber(v.mlSize);
-    const derivedBottles =
-      stockMode === "BOTTLES"
-        ? Math.max(0, Math.floor(Number(v.stock ?? 0)))
-        : Math.max(0, Math.floor(poolMl / mlVal));
+    const derivedBottles = isPieceMode
+      ? Math.max(0, Math.floor(Number(v.stock ?? 0)))
+      : Math.max(0, Math.floor(poolMl / mlVal));
     const { data: vRow, error: vErr } = await sb
       .from("Variant")
       .insert({
@@ -150,15 +162,15 @@ export async function createProductRecord(
 
     if (!firstVariantId) firstVariantId = vRow.id;
 
-    if (stockMode === "BOTTLES" && derivedBottles > 0) {
+    if (isPieceMode && derivedBottles > 0) {
       await sb.from("StockLedger").insert({
         variantId: vRow.id,
         change: derivedBottles,
         balanceAfter: derivedBottles,
         reason: "MANUAL_ADJUST",
-        refId: `CRM-BTL-${Date.now().toString().slice(-4)}`,
+        refId: `CRM-PCS-${Date.now().toString().slice(-4)}`,
         userId: staffId,
-        note: `Initial bottle stock created (${derivedBottles} pcs · ${v.mlSize.trim()})`,
+        note: `Initial stock created (${derivedBottles} pcs · ${v.mlSize.trim()})`,
       });
     }
   }

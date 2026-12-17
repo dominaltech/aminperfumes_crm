@@ -36,17 +36,24 @@ const CATEGORIES = [
   "Unisex",
   "Bakhoor",
   "Gift Sets",
+  "Items",
+  "Accessories",
 ];
 
 function makeDefaultVariants(
   skuPrefix: string,
-  stockMode: "ML_POOL" | "BOTTLES" = "ML_POOL"
+  stockMode: "ML_POOL" | "BOTTLES" | "ITEMS" = "ML_POOL"
 ) {
   if (stockMode === "BOTTLES") {
     return [
       { mlSize: "50ml", price: "1499", stock: "10", sku: `${skuPrefix}-50` },
       { mlSize: "100ml", price: "2499", stock: "10", sku: `${skuPrefix}-100` },
       { mlSize: "200ml", price: "3999", stock: "5", sku: `${skuPrefix}-200` },
+    ];
+  }
+  if (stockMode === "ITEMS") {
+    return [
+      { mlSize: "1 pc", price: "499", stock: "10", sku: `${skuPrefix}-01` },
     ];
   }
   return [
@@ -76,7 +83,7 @@ export default function CrmStockPage() {
   const [tab, setTab] = useState<"STOCK" | "LEDGER">("STOCK");
   const [query, setQuery] = useState("");
   const [stockTypeFilter, setStockTypeFilter] = useState<
-    "ALL" | "ML_POOL" | "BOTTLES"
+    "ALL" | "ML_POOL" | "BOTTLES" | "ITEMS"
   >("ALL");
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
@@ -102,7 +109,7 @@ export default function CrmStockPage() {
   const [prodModalOpen, setProdModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"SINGLE" | "BULK">("SINGLE");
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [pStockMode, setPStockMode] = useState<"ML_POOL" | "BOTTLES">(
+  const [pStockMode, setPStockMode] = useState<"ML_POOL" | "BOTTLES" | "ITEMS">(
     "ML_POOL"
   );
   const [pName, setPName] = useState("");
@@ -124,7 +131,7 @@ export default function CrmStockPage() {
 
   interface BulkProductDraft {
     key: string;
-    stockMode: "ML_POOL" | "BOTTLES";
+    stockMode: "ML_POOL" | "BOTTLES" | "ITEMS";
     name: string;
     brand: string;
     category: string;
@@ -140,16 +147,18 @@ export default function CrmStockPage() {
     stock100ml: string;
     price200ml: string;
     stock200ml: string;
+    priceItem: string;
+    stockItem: string;
     skuPrefix: string;
   }
 
-  const [bulkDefaultType, setBulkDefaultType] = useState<"ML_POOL" | "BOTTLES">(
-    "ML_POOL"
-  );
+  const [bulkDefaultType, setBulkDefaultType] = useState<
+    "ML_POOL" | "BOTTLES" | "ITEMS"
+  >("ML_POOL");
 
   const makeBulkRow = (
     idx: number,
-    stockMode: "ML_POOL" | "BOTTLES" = "ML_POOL"
+    stockMode: "ML_POOL" | "BOTTLES" | "ITEMS" = "ML_POOL"
   ): BulkProductDraft => {
     const stamp = Date.now().toString().slice(-4);
     return {
@@ -157,7 +166,12 @@ export default function CrmStockPage() {
       stockMode,
       name: "",
       brand: "AMIN Signature",
-      category: stockMode === "BOTTLES" ? "Men" : "Oud",
+      category:
+        stockMode === "BOTTLES"
+          ? "Men"
+          : stockMode === "ITEMS"
+          ? "Items"
+          : "Oud",
       imageUrl: "/images/prod-oud-elixir.webp",
       uploading: false,
       stockMl: "500",
@@ -170,6 +184,8 @@ export default function CrmStockPage() {
       stock100ml: "10",
       price200ml: "3999",
       stock200ml: "5",
+      priceItem: "499",
+      stockItem: "10",
       skuPrefix: `AMN-B${stamp}-${idx + 1}`,
     };
   };
@@ -185,12 +201,17 @@ export default function CrmStockPage() {
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      const mode = p.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL";
+      const mode =
+        p.stockMode === "BOTTLES"
+          ? "BOTTLES"
+          : p.stockMode === "ITEMS"
+          ? "ITEMS"
+          : "ML_POOL";
       if (stockTypeFilter !== "ALL" && mode !== stockTypeFilter) {
         return false;
       }
       if (lowStockOnly) {
-        if (mode === "BOTTLES") {
+        if (mode === "BOTTLES" || mode === "ITEMS") {
           const anyLow = (p.variants ?? []).some(
             (v) => v.isActive !== false && v.stock <= (v.lowStockThreshold ?? 5)
           );
@@ -228,7 +249,7 @@ export default function CrmStockPage() {
 
   const openAddProduct = (
     mode: "SINGLE" | "BULK" = "SINGLE",
-    stockMode: "ML_POOL" | "BOTTLES" = "ML_POOL"
+    stockMode: "ML_POOL" | "BOTTLES" | "ITEMS" = "ML_POOL"
   ) => {
     const stamp = Date.now().toString().slice(-4);
     setEditingProduct(null);
@@ -237,7 +258,9 @@ export default function CrmStockPage() {
     setBulkDefaultType(stockMode);
     setPName("");
     setPBrand("AMIN Signature");
-    setPCategory(stockMode === "BOTTLES" ? "Men" : "Oud");
+    setPCategory(
+      stockMode === "BOTTLES" ? "Men" : stockMode === "ITEMS" ? "Items" : "Oud"
+    );
     setPStockMl("500");
     setPImageUrl("/images/prod-oud-elixir.webp");
     setPActive(true);
@@ -249,16 +272,25 @@ export default function CrmStockPage() {
     setProdModalOpen(true);
   };
 
-  const switchSingleStockMode = (nextMode: "ML_POOL" | "BOTTLES") => {
+  const switchSingleStockMode = (
+    nextMode: "ML_POOL" | "BOTTLES" | "ITEMS"
+  ) => {
     if (editingProduct || pStockMode === nextMode) return;
     const stamp = Date.now().toString().slice(-4);
     setPStockMode(nextMode);
-    setPCategory(nextMode === "BOTTLES" ? "Men" : "Oud");
+    setPCategory(
+      nextMode === "BOTTLES" ? "Men" : nextMode === "ITEMS" ? "Items" : "Oud"
+    );
     setPVariants(makeDefaultVariants(`AMN-${stamp}`, nextMode));
   };
 
   const openEditProduct = (prod: Product) => {
-    const mode = prod.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL";
+    const mode =
+      prod.stockMode === "BOTTLES"
+        ? "BOTTLES"
+        : prod.stockMode === "ITEMS"
+        ? "ITEMS"
+        : "ML_POOL";
     setEditingProduct(prod);
     setModalMode("SINGLE");
     setPStockMode(mode);
@@ -335,8 +367,8 @@ export default function CrmStockPage() {
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const totalMl =
-      pStockMode === "BOTTLES" ? 0 : Math.max(0, parseInt(pStockMl, 10) || 0);
+    const isPieceMode = pStockMode === "BOTTLES" || pStockMode === "ITEMS";
+    const totalMl = isPieceMode ? 0 : Math.max(0, parseInt(pStockMl, 10) || 0);
     try {
       if (editingProduct) {
         await updateProduct(editingProduct.id, {
@@ -348,13 +380,13 @@ export default function CrmStockPage() {
           images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           isActive: pActive,
           variants:
-            showPrices || (pStockMode === "BOTTLES" && canStock)
+            showPrices || (isPieceMode && canStock)
               ? pVariants.map((v) => ({
                   id: v.id,
                   mlSize: v.mlSize,
                   price: showPrices ? Number(v.price) || 0 : undefined,
                   stock:
-                    pStockMode === "BOTTLES" && canStock
+                    isPieceMode && canStock
                       ? Math.max(0, parseInt(v.stock, 10) || 0)
                       : undefined,
                   sku: v.sku,
@@ -367,17 +399,16 @@ export default function CrmStockPage() {
           brand: pBrand,
           category: pCategory,
           stockMode: pStockMode,
-          stockMl: pStockMode === "BOTTLES" ? 0 : totalMl,
+          stockMl: isPieceMode ? 0 : totalMl,
           images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           variants: pVariants.map((v) => {
             const sizeMl = parseMlAmount(v.mlSize);
             return {
               mlSize: v.mlSize,
               price: Number(v.price) || 0,
-              stock:
-                pStockMode === "BOTTLES"
-                  ? Math.max(0, parseInt(v.stock, 10) || 0)
-                  : Math.floor(totalMl / Math.max(1, sizeMl)),
+              stock: isPieceMode
+                ? Math.max(0, parseInt(v.stock, 10) || 0)
+                : Math.floor(totalMl / Math.max(1, sizeMl)),
               sku: v.sku,
             };
           }),
@@ -402,6 +433,24 @@ export default function CrmStockPage() {
     try {
       await createProductsBulk(
         validRows.map((r) => {
+          if (r.stockMode === "ITEMS") {
+            return {
+              name: r.name.trim(),
+              brand: r.brand.trim() || "AMIN Signature",
+              category: r.category || "Items",
+              stockMode: "ITEMS",
+              stockMl: 0,
+              images: r.imageUrl.trim() ? [r.imageUrl.trim()] : undefined,
+              variants: [
+                {
+                  mlSize: "1 pc",
+                  price: Number(r.priceItem) || 0,
+                  stock: Math.max(0, parseInt(r.stockItem, 10) || 0),
+                  sku: `${r.skuPrefix.trim()}-01`,
+                },
+              ],
+            };
+          }
           if (r.stockMode === "BOTTLES") {
             return {
               name: r.name.trim(),
@@ -558,8 +607,8 @@ export default function CrmStockPage() {
               Central Inventory &amp; Stock
             </h1>
             <p className="text-xs text-[#C5A059]">
-              Attars in bulk ML pools (3/6/12ml) &middot; Perfumes in bottle
-              pieces (50/100/200ml)
+              Attars in bulk ML &middot; Perfumes in bottles &middot; Individual
+              products in pieces
             </p>
           </div>
         </div>
@@ -570,14 +619,21 @@ export default function CrmStockPage() {
               onClick={() => openAddProduct("SINGLE", "ML_POOL")}
               className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#D4AF37] px-3.5 py-2 text-xs font-bold uppercase text-[#121212] hover:bg-[#C5A059]"
             >
-              <PackagePlus className="h-3.5 w-3.5" /> Add Product
+              <PackagePlus className="h-3.5 w-3.5" /> Add Attar
             </button>
             <button
               type="button"
               onClick={() => openAddProduct("SINGLE", "BOTTLES")}
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#D4AF37]/60 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-[#D4AF37] hover:bg-white/20"
             >
-              <PackagePlus className="h-3.5 w-3.5" /> Add Perfume (Bottles)
+              <PackagePlus className="h-3.5 w-3.5" /> Add Perfume
+            </button>
+            <button
+              type="button"
+              onClick={() => openAddProduct("SINGLE", "ITEMS")}
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#D4AF37]/60 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-white hover:bg-white/20"
+            >
+              <PackagePlus className="h-3.5 w-3.5 text-[#D4AF37]" /> Add Item
             </button>
             <button
               type="button"
@@ -637,6 +693,7 @@ export default function CrmStockPage() {
                   { id: "ALL", label: "All Items" },
                   { id: "ML_POOL", label: "Attars (ML)" },
                   { id: "BOTTLES", label: "Perfumes (Bottles)" },
+                  { id: "ITEMS", label: "Products / Items (Pcs)" },
                 ] as const
               ).map((f) => {
                 const isActivePill = !lowStockOnly && stockTypeFilter === f.id;
@@ -683,13 +740,17 @@ export default function CrmStockPage() {
                     ? "No Low Stock Items Right Now"
                     : stockTypeFilter === "BOTTLES"
                     ? "No Perfume Bottle Products Added Yet"
+                    : stockTypeFilter === "ITEMS"
+                    ? "No Individual Items / Products Added Yet"
                     : "No Matching Fragrances Found"}
                 </p>
                 <p className="mt-1 text-[#666666]">
                   {lowStockOnly
-                    ? "All attar ML pools (above 50 ml) and bottle stocks (above 5 pcs) are healthy."
+                    ? "All attar ML pools (above 50 ml) and piece stocks (above 5 pcs) are healthy."
                     : stockTypeFilter === "BOTTLES"
-                    ? 'Click "Add Perfume (Bottles)" above to add 50ml / 100ml / 200ml bottle perfumes.'
+                    ? 'Click "Add Perfume" above to add 50ml / 100ml / 200ml bottle perfumes.'
+                    : stockTypeFilter === "ITEMS"
+                    ? 'Click "Add Item" above to add standalone products with name, photo, price, and piece count.'
                     : "Try clearing search text or viewing all inventory items."}
                 </p>
                 <button
@@ -706,7 +767,10 @@ export default function CrmStockPage() {
               </div>
             ) : (
               filteredProducts.map((prod) => {
-              const isBottleMode = prod.stockMode === "BOTTLES";
+              const isPieceMode =
+                prod.stockMode === "BOTTLES" || prod.stockMode === "ITEMS";
+              const isItemMode = prod.stockMode === "ITEMS";
+              const isBottleMode = isPieceMode;
               const activeVariants = prod.variants.filter(
                 (v) => v.isActive !== false
               );
@@ -748,7 +812,10 @@ export default function CrmStockPage() {
                                   : "bg-[#157A4F]/10 text-[#157A4F]"
                               }`}
                             >
-                              {totalPcs} bottles available
+                              {totalPcs}{" "}
+                              {isItemMode
+                                ? "pcs available"
+                                : "bottles available"}
                             </span>
                           ) : (
                             <span
@@ -764,7 +831,11 @@ export default function CrmStockPage() {
                             </span>
                           )}
                           <span className="shrink-0 rounded-[4px] border border-[#C5A059]/40 bg-[#F9F6F0] px-2 py-0.5 text-[10px] font-bold uppercase text-[#9C7A38]">
-                            {isBottleMode ? "Perfume · Bottles" : "Attar · ML Pool"}
+                            {isItemMode
+                              ? "Item · Pieces"
+                              : isBottleMode
+                              ? "Perfume · Bottles"
+                              : "Attar · ML Pool"}
                           </span>
                           {!prod.isActive && (
                             <span className="shrink-0 rounded-[4px] bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
@@ -913,11 +984,17 @@ export default function CrmStockPage() {
                     }`}
                   >
                     {entry.change >= 0 ? `+${entry.change}` : entry.change}{" "}
-                    {entry.stockMode === "BOTTLES" ? "pcs" : "ml"}
+                    {entry.stockMode === "BOTTLES" ||
+                    entry.stockMode === "ITEMS"
+                      ? "pcs"
+                      : "ml"}
                   </span>
                   <p className="mt-1 text-[11px] font-semibold text-[#666666]">
                     Bal: {entry.balanceAfter}{" "}
-                    {entry.stockMode === "BOTTLES" ? "pcs" : "ml"}
+                    {entry.stockMode === "BOTTLES" ||
+                    entry.stockMode === "ITEMS"
+                      ? "pcs"
+                      : "ml"}
                   </p>
                 </div>
               </div>
@@ -1217,13 +1294,13 @@ export default function CrmStockPage() {
 
             {modalMode === "SINGLE" || editingProduct ? (
               <form onSubmit={handleSaveProduct} className="mt-4 space-y-3.5">
-                {/* Two Item Type Sections: Attar (ML Pool) vs Perfume (Bottles / Pieces) */}
+                {/* Three Product Type Sections: Attar (ML Pool), Perfume (Bottles), or Individual Items (Pieces) */}
                 {!editingProduct ? (
                   <div className="space-y-1.5">
                     <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#666666]">
                       Select Product Type Section
                     </p>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <button
                         type="button"
                         onClick={() => switchSingleStockMode("ML_POOL")}
@@ -1249,7 +1326,7 @@ export default function CrmStockPage() {
                               : "text-[#666666]"
                           }`}
                         >
-                          Bulk ml shared across 3ml, 6ml, 12ml
+                          Bulk ml for 3ml, 6ml, 12ml
                         </p>
                       </button>
                       <button
@@ -1277,7 +1354,35 @@ export default function CrmStockPage() {
                               : "text-[#666666]"
                           }`}
                         >
-                          Pieces per 50ml, 100ml, 200ml bottle
+                          Pieces per 50, 100, 200ml
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchSingleStockMode("ITEMS")}
+                        className={`rounded-[4px] border p-2.5 text-left transition-colors ${
+                          pStockMode === "ITEMS"
+                            ? "border-[#121212] bg-[#121212] text-white"
+                            : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#121212]"
+                        }`}
+                      >
+                        <p
+                          className={`text-xs font-bold ${
+                            pStockMode === "ITEMS"
+                              ? "text-[#D4AF37]"
+                              : "text-[#121212]"
+                          }`}
+                        >
+                          Products / Items (Pieces)
+                        </p>
+                        <p
+                          className={`mt-0.5 text-[10px] ${
+                            pStockMode === "ITEMS"
+                              ? "text-white/75"
+                              : "text-[#666666]"
+                          }`}
+                        >
+                          Name, photo &amp; piece count
                         </p>
                       </button>
                     </div>
@@ -1286,7 +1391,9 @@ export default function CrmStockPage() {
                   <div className="rounded-[4px] border border-[#C5A059]/40 bg-white px-3 py-1.5 text-[11px] font-bold text-[#121212]">
                     Tracking Mode:{" "}
                     <span className="text-[#9C7A38]">
-                      {pStockMode === "BOTTLES"
+                      {pStockMode === "ITEMS"
+                        ? "Products / Items (Piece Count)"
+                        : pStockMode === "BOTTLES"
                         ? "Perfume (Per-Bottle Pieces)"
                         : "Attar (Bulk ML Pool)"}
                     </span>
@@ -1343,14 +1450,20 @@ export default function CrmStockPage() {
 
                 <div>
                   <label className="font-semibold">
-                    {pStockMode === "BOTTLES" ? "Perfume Name" : "Attar Name"}
+                    {pStockMode === "ITEMS"
+                      ? "Product / Item Name"
+                      : pStockMode === "BOTTLES"
+                      ? "Perfume Name"
+                      : "Attar Name"}
                   </label>
                   <input
                     required
                     value={pName}
                     onChange={(e) => setPName(e.target.value)}
                     placeholder={
-                      pStockMode === "BOTTLES"
+                      pStockMode === "ITEMS"
+                        ? "e.g. Electric Bakhoor Stand / Gift Box"
+                        : pStockMode === "BOTTLES"
                         ? "e.g. Velvet Amber Noir EDP"
                         : "e.g. Shahi Kashmiri Saffron"
                     }
@@ -1360,7 +1473,9 @@ export default function CrmStockPage() {
 
                 <div
                   className={`grid gap-2.5 ${
-                    pStockMode === "BOTTLES" ? "grid-cols-2" : "grid-cols-3"
+                    pStockMode === "BOTTLES" || pStockMode === "ITEMS"
+                      ? "grid-cols-2"
+                      : "grid-cols-3"
                   }`}
                 >
                   <div>
@@ -1414,7 +1529,9 @@ export default function CrmStockPage() {
 
                 <div className="space-y-2 border-t border-[#E5DFD3] pt-3">
                   <p className="font-bold uppercase tracking-wider text-[#666666]">
-                    {pStockMode === "BOTTLES"
+                    {pStockMode === "ITEMS"
+                      ? "Item Price & Piece Quantity Stock"
+                      : pStockMode === "BOTTLES"
                       ? "Bottle Sizes, Prices & Pieces (50ml / 100ml / 200ml)"
                       : "Bottle Sizes & Prices (3ml / 6ml / 12ml)"}
                   </p>
@@ -1422,7 +1539,7 @@ export default function CrmStockPage() {
                     <div
                       key={idx}
                       className={`grid gap-2 rounded-[4px] border border-[#E5DFD3] bg-white p-2 ${
-                        pStockMode === "BOTTLES"
+                        pStockMode === "BOTTLES" || pStockMode === "ITEMS"
                           ? "grid-cols-4"
                           : "grid-cols-3"
                       }`}
@@ -1437,7 +1554,14 @@ export default function CrmStockPage() {
                             )
                           )
                         }
-                        placeholder={pStockMode === "BOTTLES" ? "50ml" : "3ml"}
+                        placeholder={
+                          pStockMode === "ITEMS"
+                            ? "1 pc"
+                            : pStockMode === "BOTTLES"
+                            ? "50ml"
+                            : "3ml"
+                        }
+                        aria-label="Unit or size"
                         className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5"
                       />
                       {showPrices ? (
@@ -1453,6 +1577,7 @@ export default function CrmStockPage() {
                             )
                           }
                           placeholder="Price ₹"
+                          aria-label="Item price in rupees"
                           className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5"
                         />
                       ) : (
@@ -1460,7 +1585,7 @@ export default function CrmStockPage() {
                           Hidden
                         </span>
                       )}
-                      {pStockMode === "BOTTLES" && (
+                      {(pStockMode === "BOTTLES" || pStockMode === "ITEMS") && (
                         <input
                           required
                           type="number"
@@ -1474,7 +1599,7 @@ export default function CrmStockPage() {
                             )
                           }
                           placeholder="Qty (pcs)"
-                          aria-label={`Bottle pieces for ${v.mlSize || `row ${idx + 1}`}`}
+                          aria-label={`Pieces qty for ${v.mlSize || `row ${idx + 1}`}`}
                           className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5 font-bold"
                         />
                       )}
@@ -1493,7 +1618,7 @@ export default function CrmStockPage() {
                       />
                     </div>
                   ))}
-                  {!editingProduct && (
+                  {!editingProduct && pStockMode !== "ITEMS" && (
                     <button
                       type="button"
                       onClick={() =>
@@ -1530,6 +1655,8 @@ export default function CrmStockPage() {
                     ? "Saving..."
                     : editingProduct
                     ? "Save Changes"
+                    : pStockMode === "ITEMS"
+                    ? "Create Product / Item"
                     : pStockMode === "BOTTLES"
                     ? "Create Perfume (Bottles)"
                     : "Create Attar (ML Pool)"}
@@ -1585,6 +1712,26 @@ export default function CrmStockPage() {
                         }`}
                       >
                         Perfumes (Bottles)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkDefaultType("ITEMS");
+                          setBulkRows((prev) =>
+                            prev.map((r) =>
+                              !r.name.trim()
+                                ? { ...r, stockMode: "ITEMS", category: "Items" }
+                                : r
+                            )
+                          );
+                        }}
+                        className={`rounded-[3px] px-2.5 py-1 ${
+                          bulkDefaultType === "ITEMS"
+                            ? "bg-[#121212] text-[#D4AF37]"
+                            : "text-[#666666]"
+                        }`}
+                      >
+                        Items (Pieces)
                       </button>
                     </div>
                   </div>
@@ -1703,7 +1850,9 @@ export default function CrmStockPage() {
                             )
                           }
                           placeholder={
-                            row.stockMode === "BOTTLES"
+                            row.stockMode === "ITEMS"
+                              ? "Product / Item Name *"
+                              : row.stockMode === "BOTTLES"
                               ? "Perfume Name *"
                               : "Attar Name *"
                           }
@@ -1765,7 +1914,43 @@ export default function CrmStockPage() {
                         )}
                       </div>
 
-                      {row.stockMode === "BOTTLES" ? (
+                      {row.stockMode === "ITEMS" ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            required
+                            type="number"
+                            value={row.priceItem}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, priceItem: e.target.value }
+                                    : it
+                                )
+                              )
+                            }
+                            placeholder="Item Price ₹"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
+                          />
+                          <input
+                            required
+                            type="number"
+                            min={0}
+                            value={row.stockItem}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, stockItem: e.target.value }
+                                    : it
+                                )
+                              )
+                            }
+                            placeholder="Quantity (Pieces)"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs font-bold"
+                          />
+                        </div>
+                      ) : row.stockMode === "BOTTLES" ? (
                         <div className="grid grid-cols-3 gap-2">
                           <div className="space-y-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1.5">
                             <span className="block text-[10px] font-bold text-[#666666]">

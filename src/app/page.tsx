@@ -35,6 +35,8 @@ const CATEGORIES = [
   "Unisex",
   "Bakhoor",
   "Gift Sets",
+  "Items",
+  "Accessories",
 ];
 
 export default function CrmBillingPage() {
@@ -456,7 +458,9 @@ export default function CrmBillingPage() {
               </div>
             ) : (
               filtered.map((product) => {
-                const isBottleMode = product.stockMode === "BOTTLES";
+                const isItemMode = product.stockMode === "ITEMS";
+                const isBottleMode =
+                  product.stockMode === "BOTTLES" || isItemMode;
                 const cartUsedMl = cart
                   .filter((c) => c.productId === product.id)
                   .reduce(
@@ -501,7 +505,11 @@ export default function CrmBillingPage() {
                       <div className="min-w-0">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
                           {product.category} &middot; {product.brand} &middot;{" "}
-                          {isBottleMode ? "Bottles" : "Attar ML"}
+                          {isItemMode
+                            ? "Item · Pcs"
+                            : isBottleMode
+                            ? "Bottles"
+                            : "Attar ML"}
                         </p>
                         <p className="truncate font-serif text-sm font-bold text-[#121212]">
                           {product.name}
@@ -518,7 +526,9 @@ export default function CrmBillingPage() {
                               : "text-[#157A4F]"
                           }`}
                         >
-                          {isBottleMode
+                          {isItemMode
+                            ? `${remainingBottles} pcs left`
+                            : isBottleMode
                             ? `${remainingBottles} bottles left`
                             : `${formatVolumeMl(remainingMl)} left`}
                         </p>
@@ -583,8 +593,15 @@ export default function CrmBillingPage() {
               Current Bill Items
             </h2>
             <span className="text-[11px] font-semibold text-[#666666]">
-              {cart.reduce((s, c) => s + c.qty * parseMlAmount(c.mlSize), 0)} ml
-              total
+              {cart.some((c) => {
+                const p = products.find((it) => it.id === c.productId);
+                return p?.stockMode === "BOTTLES" || p?.stockMode === "ITEMS";
+              })
+                ? `${cart.reduce((s, c) => s + c.qty, 0)} items`
+                : `${cart.reduce(
+                    (s, c) => s + c.qty * parseMlAmount(c.mlSize),
+                    0
+                  )} ml total`}
             </span>
           </div>
 

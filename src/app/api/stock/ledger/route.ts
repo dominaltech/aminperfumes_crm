@@ -46,7 +46,11 @@ export async function GET(req: NextRequest) {
         refId: row.refId,
         userName: u?.name ?? "System",
         stockMode:
-          v?.product?.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL",
+          v?.product?.stockMode === "BOTTLES"
+            ? "BOTTLES"
+            : v?.product?.stockMode === "ITEMS"
+            ? "ITEMS"
+            : "ML_POOL",
         note: row.note ?? null,
         timestamp: row.createdAt,
       };

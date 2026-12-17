@@ -29,7 +29,7 @@ export async function PATCH(
     brand?: string;
     category?: string;
     isActive?: boolean;
-    stockMode?: "ML_POOL" | "BOTTLES";
+    stockMode?: "ML_POOL" | "BOTTLES" | "ITEMS";
     stockMl?: number;
     images?: string[];
     variants?: Array<{
@@ -90,7 +90,7 @@ export async function PATCH(
         if (
           typeof v.stock === "number" &&
           Number.isFinite(v.stock) &&
-          body.stockMode === "BOTTLES"
+          (body.stockMode === "BOTTLES" || body.stockMode === "ITEMS")
         ) {
           const cleanPcs = Math.max(0, Math.floor(v.stock));
           await sb.rpc("adjust_bottle_stock_tx", {
@@ -98,7 +98,7 @@ export async function PATCH(
             p_amount: cleanPcs,
             p_mode: "SET",
             p_user_id: auth.sub,
-            p_note: `Bottle qty updated for ${v.mlSize.trim()} to ${cleanPcs} pcs`,
+            p_note: `Stock qty updated for ${v.mlSize.trim()} to ${cleanPcs} pcs`,
           });
         }
       }

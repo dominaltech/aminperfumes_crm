@@ -181,7 +181,7 @@ interface CrmStateContextValue {
     name: string;
     brand: string;
     category: string;
-    stockMode?: "ML_POOL" | "BOTTLES";
+    stockMode?: "ML_POOL" | "BOTTLES" | "ITEMS";
     stockMl?: number;
     scentFamily?: string;
     concentration?: string;
@@ -201,7 +201,7 @@ interface CrmStateContextValue {
       name?: string;
       brand?: string;
       category?: string;
-      stockMode?: "ML_POOL" | "BOTTLES";
+      stockMode?: "ML_POOL" | "BOTTLES" | "ITEMS";
       stockMl?: number;
       images?: string[];
       isActive?: boolean;
@@ -221,7 +221,7 @@ interface CrmStateContextValue {
       name: string;
       brand: string;
       category: string;
-      stockMode?: "ML_POOL" | "BOTTLES";
+      stockMode?: "ML_POOL" | "BOTTLES" | "ITEMS";
       stockMl?: number;
       images?: string[];
       variants: Array<{
@@ -652,8 +652,11 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     setSplitUpiState(nextTotal - half);
   };
 
+  const isPieceStockMode = (mode?: string) =>
+    mode === "BOTTLES" || mode === "ITEMS";
+
   const addItemToBill = (product: Product, variant: ProductVariant) => {
-    const isBottleMode = product.stockMode === "BOTTLES";
+    const isBottleMode = isPieceStockMode(product.stockMode);
     const needMl = parseMlAmount(variant.mlSize);
     const hasPool = !isBottleMode && (product.stockMl ?? 0) > 0;
     if ((isBottleMode || !hasPool) && variant.stock <= 0) {
@@ -750,7 +753,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       if (!target) return prev;
       if (qty > target.qty) {
         const prod = products.find((p) => p.id === target.productId);
-        if (prod?.stockMode === "BOTTLES") {
+        if (prod && isPieceStockMode(prod.stockMode)) {
           const variant = prod.variants.find((v) => v.id === variantId);
           if (variant && qty > variant.stock) {
             showToast(
@@ -857,7 +860,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         const soldPcsByVariant = new Map<string, number>();
         for (const it of cart) {
           const matchedProd = products.find((p) => p.id === it.productId);
-          if (matchedProd?.stockMode === "BOTTLES") {
+          if (isPieceStockMode(matchedProd?.stockMode)) {
             soldPcsByVariant.set(
               it.variantId,
               (soldPcsByVariant.get(it.variantId) ?? 0) + it.qty
@@ -873,7 +876,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         setBills((prev) => [created, ...prev]);
         setProducts((prev) =>
           prev.map((p) => {
-            if (p.stockMode === "BOTTLES") {
+            if (isPieceStockMode(p.stockMode)) {
               const hasHit = p.variants.some((v) => soldPcsByVariant.has(v.id));
               if (!hasHit) return p;
               return {
