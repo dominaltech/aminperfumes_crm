@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
     amountMl?: number;
     mode?: "SET" | "DELTA";
     variantId?: string;
+    amount?: number;
     delta?: number;
     reason?: "MANUAL_ADJUST" | "CANCEL_RETURN";
     refId?: string;
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
 
   const sb = getSupabaseAdmin();
 
-  // New Shared-ML Pool Adjustment mode (per product total ml)
+  // Shared-ML Pool Adjustment mode (per product total ml)
   if (body.productId) {
     const amountMl = Math.trunc(Number(body.amountMl));
     if (!Number.isFinite(amountMl)) {
@@ -48,6 +49,37 @@ export async function POST(req: NextRequest) {
     }
     await logAudit(auth.sub, "ADJUST_STOCK", "Product", body.productId, {
       amountMl,
+      mode,
+    });
+    return NextResponse.json({ ok: true, result: data });
+  }
+
+  // Per-Bottle Piece Adjustment mode (Perfumes)
+  if (body.variantId && body.amount !== undefined) {
+    const amount = Math.trunc(Number(body.amount));
+    const mode = body.mode === "DELTA" ? "DELTA" : "SET";
+    if (
+      !Number.isFinite(amount) ||
+      (mode === "DELTA" && amount === 0) ||
+      (mode === "SET" && amount < 0)
+    ) {
+      return NextResponse.json(
+        { message: "Enter a valid bottle quantity" },
+        { status: 400 }
+      );
+    }
+    const { data, error } = await sb.rpc("adjust_bottle_stock_tx", {
+      p_variant_id: body.variantId,
+      p_amount: amount,
+      p_mode: mode,
+      p_user_id: auth.sub,
+      p_note: body.note?.trim() || "Bottle quantity updated",
+    });
+    if (error) {
+      return NextResponse.json({ message: error.message }, { status: 400 });
+    }
+    await logAudit(auth.sub, "ADJUST_STOCK", "Variant", body.variantId, {
+      amount,
       mode,
     });
     return NextResponse.json({ ok: true, result: data });

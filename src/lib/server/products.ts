@@ -14,6 +14,7 @@ export interface CreateProductInput {
   concentration?: string;
   description?: string;
   images?: string[];
+  stockMode?: "ML_POOL" | "BOTTLES";
   stockMl?: number;
   lowStockMlThreshold?: number;
   isActive?: boolean;
@@ -55,8 +56,11 @@ export async function createProductRecord(
       ? input.images.filter((u) => typeof u === "string" && u.trim())
       : ["/images/prod-oud-elixir.webp"];
 
+  const stockMode = input.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL";
   const poolMl =
-    input.stockMl !== undefined
+    stockMode === "BOTTLES"
+      ? 0
+      : input.stockMl !== undefined
       ? Math.max(0, Math.floor(Number(input.stockMl) || 0))
       : input.variants.reduce(
           (sum, v) =>
@@ -71,31 +75,40 @@ export async function createProductRecord(
     Math.floor(Number(input.lowStockMlThreshold ?? 30))
   );
 
-  const { data: prod, error: prodErr } = await sb
-    .from("Product")
-    .insert({
-      slug,
-      name: cleanName,
-      brand: input.brand?.trim() || "AMIN Signature",
-      category: input.category?.trim() || "Oud",
-      tags: [input.category?.trim() || "Oud"],
-      scentFamily: input.scentFamily?.trim() || "Oud & Woody",
-      concentration: input.concentration?.trim() || "Extrait de Parfum",
-      description:
-        input.description?.trim() ||
-        "Artisanal AMIN Perfumes fine fragrance crafted in small batches.",
-      images:
-        cleanImages.length > 0
-          ? cleanImages
-          : ["/images/prod-oud-elixir.webp"],
-      stockMl: poolMl,
-      lowStockMlThreshold: lowThreshMl,
-      isActive: input.isActive ?? true,
-      isFeatured: false,
-      isNewArrival: true,
-    })
-    .select("*")
-    .single();
+  const baseProdInsert: Record<string, unknown> = {
+    slug,
+    name: cleanName,
+    brand: input.brand?.trim() || "AMIN Signature",
+    category: input.category?.trim() || "Oud",
+    tags: [input.category?.trim() || "Oud"],
+    scentFamily:
+      input.scentFamily?.trim() ||
+      (stockMode === "BOTTLES" ? "Eau de Parfum" : "Oud & Woody"),
+    concentration:
+      input.concentration?.trim() ||
+      (stockMode === "BOTTLES" ? "Eau de Parfum" : "Extrait de Parfum"),
+    description:
+      input.description?.trim() ||
+      "Artisanal AMIN Perfumes fine fragrance crafted in small batches.",
+    images:
+      cleanImages.length > 0
+        ? cleanImages
+        : ["/images/prod-oud-elixir.webp"],
+    stockMode,
+    stockMl: poolMl,
+    lowStockMlThreshold: lowThreshMl,
+    isActive: input.isActive ?? true,
+    isFeatured: false,
+    isNewArrival: true,
+  };
+
+  let prodRes = await sb.from("Product").insert(baseProdInsert).select("*").single();
+  if (prodRes.error && /stockMode/i.test(prodRes.error.message || "")) {
+    const legacyInsert = { ...baseProdInsert };
+    delete legacyInsert.stockMode;
+    prodRes = await sb.from("Product").insert(legacyInsert).select("*").single();
+  }
+  const { data: prod, error: prodErr } = prodRes;
 
   if (prodErr || !prod) {
     return { ok: false, error: prodErr?.message || "Failed to create product" };
@@ -105,7 +118,10 @@ export async function createProductRecord(
 
   for (const v of input.variants) {
     const mlVal = parseMlNumber(v.mlSize);
-    const derivedBottles = Math.max(0, Math.floor(poolMl / mlVal));
+    const derivedBottles =
+      stockMode === "BOTTLES"
+        ? Math.max(0, Math.floor(Number(v.stock ?? 0)))
+        : Math.max(0, Math.floor(poolMl / mlVal));
     const { data: vRow, error: vErr } = await sb
       .from("Variant")
       .insert({
@@ -133,9 +149,21 @@ export async function createProductRecord(
     }
 
     if (!firstVariantId) firstVariantId = vRow.id;
+
+    if (stockMode === "BOTTLES" && derivedBottles > 0) {
+      await sb.from("StockLedger").insert({
+        variantId: vRow.id,
+        change: derivedBottles,
+        balanceAfter: derivedBottles,
+        reason: "MANUAL_ADJUST",
+        refId: `CRM-BTL-${Date.now().toString().slice(-4)}`,
+        userId: staffId,
+        note: `Initial bottle stock created (${derivedBottles} pcs · ${v.mlSize.trim()})`,
+      });
+    }
   }
 
-  if (poolMl > 0 && firstVariantId) {
+  if (stockMode === "ML_POOL" && poolMl > 0 && firstVariantId) {
     await sb.from("StockLedger").insert({
       variantId: firstVariantId,
       change: poolMl,
@@ -149,6 +177,7 @@ export async function createProductRecord(
 
   await logAudit(staffId, "CREATE_PRODUCT", "Product", prod.id, {
     name: prod.name,
+    stockMode,
     stockMl: poolMl,
   });
 

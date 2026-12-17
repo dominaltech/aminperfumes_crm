@@ -69,6 +69,7 @@ export interface Product {
   concentration?: string;
   description?: string;
   images: string[];
+  stockMode?: "ML_POOL" | "BOTTLES";
   stockMl: number;
   lowStockMlThreshold: number;
   isActive: boolean;
@@ -149,6 +150,7 @@ export interface StockLedgerRecord {
   reason: StockReason;
   refId: string;
   userName: string;
+  stockMode?: "ML_POOL" | "BOTTLES";
   note?: string | null;
   timestamp: string;
 }

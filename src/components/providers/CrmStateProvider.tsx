@@ -146,6 +146,12 @@ interface CrmStateContextValue {
     mode?: "SET" | "DELTA",
     note?: string
   ) => Promise<void>;
+  adjustBottleStock: (
+    variantId: string,
+    amount: number,
+    mode?: "SET" | "DELTA",
+    note?: string
+  ) => Promise<void>;
   adjustStock: (
     variantId: string,
     delta: number,
@@ -175,6 +181,7 @@ interface CrmStateContextValue {
     name: string;
     brand: string;
     category: string;
+    stockMode?: "ML_POOL" | "BOTTLES";
     stockMl?: number;
     scentFamily?: string;
     concentration?: string;
@@ -194,6 +201,7 @@ interface CrmStateContextValue {
       name?: string;
       brand?: string;
       category?: string;
+      stockMode?: "ML_POOL" | "BOTTLES";
       stockMl?: number;
       images?: string[];
       isActive?: boolean;
@@ -201,6 +209,7 @@ interface CrmStateContextValue {
         id?: string;
         mlSize: string;
         price?: number | null;
+        stock?: number;
         sku: string;
         lowStockThreshold?: number;
       }>;
@@ -212,6 +221,7 @@ interface CrmStateContextValue {
       name: string;
       brand: string;
       category: string;
+      stockMode?: "ML_POOL" | "BOTTLES";
       stockMl?: number;
       images?: string[];
       variants: Array<{
@@ -643,13 +653,50 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addItemToBill = (product: Product, variant: ProductVariant) => {
+    const isBottleMode = product.stockMode === "BOTTLES";
     const needMl = parseMlAmount(variant.mlSize);
-    const hasPool = (product.stockMl ?? 0) > 0;
-    if (!hasPool && variant.stock <= 0) {
+    const hasPool = !isBottleMode && (product.stockMl ?? 0) > 0;
+    if ((isBottleMode || !hasPool) && variant.stock <= 0) {
       showToast("Out of stock");
       return;
     }
     setCart((prev) => {
+      if (isBottleMode) {
+        const existing = prev.find((i) => i.variantId === variant.id);
+        let next: BillCartItem[];
+        if (existing) {
+          if (existing.qty >= variant.stock) {
+            showToast(
+              `Only ${variant.stock} pcs available for ${product.name} (${variant.mlSize})`
+            );
+            return prev;
+          }
+          next = prev.map((i) =>
+            i.variantId === variant.id ? { ...i, qty: i.qty + 1 } : i
+          );
+        } else {
+          next = [
+            ...prev,
+            {
+              productId: product.id,
+              variantId: variant.id,
+              productName: product.name,
+              mlSize: variant.mlSize,
+              sku: variant.sku,
+              unitPrice: variant.price,
+              qty: 1,
+              maxStock: variant.stock,
+            },
+          ];
+        }
+        const nextSub = next.reduce(
+          (s, it) => s + (it.unitPrice ?? 0) * it.qty,
+          0
+        );
+        recalcSplit(Math.max(0, nextSub - discount));
+        return next;
+      }
+
       const usedMl = prev
         .filter((c) => c.productId === product.id)
         .reduce((s, c) => s + parseMlAmount(c.mlSize) * c.qty, 0);
@@ -703,7 +750,15 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       if (!target) return prev;
       if (qty > target.qty) {
         const prod = products.find((p) => p.id === target.productId);
-        if (prod && (prod.stockMl ?? 0) > 0) {
+        if (prod?.stockMode === "BOTTLES") {
+          const variant = prod.variants.find((v) => v.id === variantId);
+          if (variant && qty > variant.stock) {
+            showToast(
+              `Only ${variant.stock} pcs available for ${prod.name} (${variant.mlSize})`
+            );
+            return prev;
+          }
+        } else if (prod && (prod.stockMl ?? 0) > 0) {
           const nextPoolMl = prev.reduce(
             (s, c) =>
               c.productId === prod.id
@@ -799,16 +854,38 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           }),
         });
         const soldMlByProd = new Map<string, number>();
+        const soldPcsByVariant = new Map<string, number>();
         for (const it of cart) {
-          soldMlByProd.set(
-            it.productId,
-            (soldMlByProd.get(it.productId) ?? 0) +
-              it.qty * parseMlAmount(it.mlSize)
-          );
+          const matchedProd = products.find((p) => p.id === it.productId);
+          if (matchedProd?.stockMode === "BOTTLES") {
+            soldPcsByVariant.set(
+              it.variantId,
+              (soldPcsByVariant.get(it.variantId) ?? 0) + it.qty
+            );
+          } else {
+            soldMlByProd.set(
+              it.productId,
+              (soldMlByProd.get(it.productId) ?? 0) +
+                it.qty * parseMlAmount(it.mlSize)
+            );
+          }
         }
         setBills((prev) => [created, ...prev]);
         setProducts((prev) =>
           prev.map((p) => {
+            if (p.stockMode === "BOTTLES") {
+              const hasHit = p.variants.some((v) => soldPcsByVariant.has(v.id));
+              if (!hasHit) return p;
+              return {
+                ...p,
+                variants: p.variants.map((v) => {
+                  const usedPcs = soldPcsByVariant.get(v.id) ?? 0;
+                  return usedPcs > 0
+                    ? { ...v, stock: Math.max(0, v.stock - usedPcs) }
+                    : v;
+                }),
+              };
+            }
             const used = soldMlByProd.get(p.id) ?? 0;
             if (!used) return p;
             return { ...p, stockMl: Math.max(0, (p.stockMl ?? 0) - used) };
@@ -978,7 +1055,21 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ productId, amountMl, mode, note }),
     });
     await refreshAll();
-    showToast("Perfume ML stock & ledger updated.");
+    showToast("Attar ML stock & ledger updated.");
+  };
+
+  const adjustBottleStock = async (
+    variantId: string,
+    amount: number,
+    mode: "SET" | "DELTA" = "SET",
+    note?: string
+  ) => {
+    await crmFetch("/stock/adjust", {
+      method: "POST",
+      body: JSON.stringify({ variantId, amount, mode, note }),
+    });
+    await refreshAll();
+    showToast("Perfume bottle stock & ledger updated.");
   };
 
   const adjustStock = async (
@@ -1231,6 +1322,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         discardQueuedBill,
         cancelBill,
         adjustProductMlStock,
+        adjustBottleStock,
         adjustStock,
         updateOrderStatus,
         createCustomer,

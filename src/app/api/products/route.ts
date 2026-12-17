@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
         concentration: p.concentration,
         description: p.description,
         images: p.images ?? [],
+        stockMode: p.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL",
         stockMl: Number(p.stockMl ?? 0),
         lowStockMlThreshold: Number(p.lowStockMlThreshold ?? 30),
         isActive: p.isActive,

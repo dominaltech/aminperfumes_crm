@@ -29,12 +29,14 @@ export async function PATCH(
     brand?: string;
     category?: string;
     isActive?: boolean;
+    stockMode?: "ML_POOL" | "BOTTLES";
     stockMl?: number;
     images?: string[];
     variants?: Array<{
       id?: string;
       mlSize: string;
       price?: number | null;
+      stock?: number;
       sku: string;
       lowStockThreshold?: number;
     }>;
@@ -66,7 +68,7 @@ export async function PATCH(
     });
   }
 
-  if (body.variants && (auth.role === "ADMIN" || permissions.canViewPrices)) {
+  if (body.variants) {
     for (const v of body.variants) {
       if (v.id) {
         const vPatch: Record<string, unknown> = {
@@ -74,13 +76,31 @@ export async function PATCH(
           sku: v.sku.trim().toUpperCase(),
           updatedAt: new Date().toISOString(),
         };
-        if (typeof v.price === "number") {
+        if (
+          (auth.role === "ADMIN" || permissions.canViewPrices) &&
+          typeof v.price === "number"
+        ) {
           vPatch.pricePaise = rupeesToPaise(Math.max(0, v.price));
         }
         if (typeof v.lowStockThreshold === "number") {
           vPatch.lowStockThreshold = Math.max(1, Math.floor(v.lowStockThreshold));
         }
         await sb.from("Variant").update(vPatch).eq("id", v.id).eq("productId", id);
+
+        if (
+          typeof v.stock === "number" &&
+          Number.isFinite(v.stock) &&
+          body.stockMode === "BOTTLES"
+        ) {
+          const cleanPcs = Math.max(0, Math.floor(v.stock));
+          await sb.rpc("adjust_bottle_stock_tx", {
+            p_variant_id: v.id,
+            p_amount: cleanPcs,
+            p_mode: "SET",
+            p_user_id: auth.sub,
+            p_note: `Bottle qty updated for ${v.mlSize.trim()} to ${cleanPcs} pcs`,
+          });
+        }
       }
     }
   }

@@ -26,7 +26,7 @@ import {
   formatVolumeMl,
   parseMlAmount,
 } from "@/lib/format";
-import { Product } from "@/lib/types";
+import { Product, ProductVariant } from "@/lib/types";
 
 const CATEGORIES = [
   "Oud",
@@ -38,11 +38,21 @@ const CATEGORIES = [
   "Gift Sets",
 ];
 
-function makeDefaultVariants(skuPrefix: string) {
+function makeDefaultVariants(
+  skuPrefix: string,
+  stockMode: "ML_POOL" | "BOTTLES" = "ML_POOL"
+) {
+  if (stockMode === "BOTTLES") {
+    return [
+      { mlSize: "50ml", price: "1499", stock: "10", sku: `${skuPrefix}-50` },
+      { mlSize: "100ml", price: "2499", stock: "10", sku: `${skuPrefix}-100` },
+      { mlSize: "200ml", price: "3999", stock: "5", sku: `${skuPrefix}-200` },
+    ];
+  }
   return [
-    { mlSize: "3ml", price: "350", sku: `${skuPrefix}-03` },
-    { mlSize: "6ml", price: "650", sku: `${skuPrefix}-06` },
-    { mlSize: "12ml", price: "1199", sku: `${skuPrefix}-12` },
+    { mlSize: "3ml", price: "350", stock: "", sku: `${skuPrefix}-03` },
+    { mlSize: "6ml", price: "650", stock: "", sku: `${skuPrefix}-06` },
+    { mlSize: "12ml", price: "1199", stock: "", sku: `${skuPrefix}-12` },
   ];
 }
 
@@ -54,6 +64,7 @@ export default function CrmStockPage() {
     products,
     stockLedger,
     adjustProductMlStock,
+    adjustBottleStock,
     createProduct,
     createProductsBulk,
     uploadProductImage,
@@ -64,20 +75,36 @@ export default function CrmStockPage() {
 
   const [tab, setTab] = useState<"STOCK" | "LEDGER">("STOCK");
   const [query, setQuery] = useState("");
+  const [stockTypeFilter, setStockTypeFilter] = useState<
+    "ALL" | "ML_POOL" | "BOTTLES"
+  >("ALL");
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
-  // Dedicated Edit ML Stock Modal (prevents accidental clicks)
+  // Dedicated Edit ML Stock Modal (Attars)
   const [mlTarget, setMlTarget] = useState<Product | null>(null);
   const [mlMode, setMlMode] = useState<"DELTA" | "SET">("DELTA");
   const [mlAmountStr, setMlAmountStr] = useState("100");
   const [mlNote, setMlNote] = useState("");
+
+  // Dedicated Edit Bottle Pieces Modal (Perfumes)
+  const [bottleTarget, setBottleTarget] = useState<{
+    product: Product;
+    variant: ProductVariant;
+  } | null>(null);
+  const [bottleMode, setBottleMode] = useState<"DELTA" | "SET">("DELTA");
+  const [bottleAmountStr, setBottleAmountStr] = useState("5");
+  const [bottleNote, setBottleNote] = useState("");
+
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Add / Edit Product modal (supports Single & Bulk Add + compressed WebP upload)
+  // Add / Edit Product modal (supports Attar ML Pool & Perfume Bottle Pieces + Single / Bulk)
   const [prodModalOpen, setProdModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"SINGLE" | "BULK">("SINGLE");
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [pStockMode, setPStockMode] = useState<"ML_POOL" | "BOTTLES">(
+    "ML_POOL"
+  );
   const [pName, setPName] = useState("");
   const [pBrand, setPBrand] = useState("AMIN Signature");
   const [pCategory, setPCategory] = useState("Oud");
@@ -86,11 +113,18 @@ export default function CrmStockPage() {
   const [uploadingSingleImg, setUploadingSingleImg] = useState(false);
   const [pActive, setPActive] = useState(true);
   const [pVariants, setPVariants] = useState<
-    Array<{ id?: string; mlSize: string; price: string; sku: string }>
-  >(() => makeDefaultVariants("AMN-NEW"));
+    Array<{
+      id?: string;
+      mlSize: string;
+      price: string;
+      stock: string;
+      sku: string;
+    }>
+  >(() => makeDefaultVariants("AMN-NEW", "ML_POOL"));
 
   interface BulkProductDraft {
     key: string;
+    stockMode: "ML_POOL" | "BOTTLES";
     name: string;
     brand: string;
     category: string;
@@ -100,29 +134,49 @@ export default function CrmStockPage() {
     price3ml: string;
     price6ml: string;
     price12ml: string;
+    price50ml: string;
+    stock50ml: string;
+    price100ml: string;
+    stock100ml: string;
+    price200ml: string;
+    stock200ml: string;
     skuPrefix: string;
   }
 
-  const makeBulkRow = (idx: number): BulkProductDraft => {
+  const [bulkDefaultType, setBulkDefaultType] = useState<"ML_POOL" | "BOTTLES">(
+    "ML_POOL"
+  );
+
+  const makeBulkRow = (
+    idx: number,
+    stockMode: "ML_POOL" | "BOTTLES" = "ML_POOL"
+  ): BulkProductDraft => {
     const stamp = Date.now().toString().slice(-4);
     return {
       key: `row-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      stockMode,
       name: "",
       brand: "AMIN Signature",
-      category: "Oud",
+      category: stockMode === "BOTTLES" ? "Men" : "Oud",
       imageUrl: "/images/prod-oud-elixir.webp",
       uploading: false,
       stockMl: "500",
       price3ml: "350",
       price6ml: "650",
       price12ml: "1199",
+      price50ml: "1499",
+      stock50ml: "10",
+      price100ml: "2499",
+      stock100ml: "10",
+      price200ml: "3999",
+      stock200ml: "5",
       skuPrefix: `AMN-B${stamp}-${idx + 1}`,
     };
   };
 
   const [bulkRows, setBulkRows] = useState<BulkProductDraft[]>(() => [
-    makeBulkRow(0),
-    makeBulkRow(1),
+    makeBulkRow(0, "ML_POOL"),
+    makeBulkRow(1, "ML_POOL"),
   ]);
   const [saving, setSaving] = useState(false);
 
@@ -131,11 +185,19 @@ export default function CrmStockPage() {
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      if (
-        lowStockOnly &&
-        (p.stockMl ?? 0) > (p.lowStockMlThreshold ?? 50)
-      ) {
+      const mode = p.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL";
+      if (stockTypeFilter !== "ALL" && mode !== stockTypeFilter) {
         return false;
+      }
+      if (lowStockOnly) {
+        if (mode === "BOTTLES") {
+          const anyLow = p.variants.some(
+            (v) => v.isActive !== false && v.stock <= (v.lowStockThreshold ?? 5)
+          );
+          if (!anyLow) return false;
+        } else if ((p.stockMl ?? 0) > (p.lowStockMlThreshold ?? 50)) {
+          return false;
+        }
       }
       if (query.trim()) {
         const q = query.toLowerCase();
@@ -164,24 +226,42 @@ export default function CrmStockPage() {
     );
   }
 
-  const openAddProduct = (mode: "SINGLE" | "BULK" = "SINGLE") => {
+  const openAddProduct = (
+    mode: "SINGLE" | "BULK" = "SINGLE",
+    stockMode: "ML_POOL" | "BOTTLES" = "ML_POOL"
+  ) => {
     const stamp = Date.now().toString().slice(-4);
     setEditingProduct(null);
     setModalMode(mode);
+    setPStockMode(stockMode);
+    setBulkDefaultType(stockMode);
     setPName("");
     setPBrand("AMIN Signature");
-    setPCategory("Oud");
+    setPCategory(stockMode === "BOTTLES" ? "Men" : "Oud");
     setPStockMl("500");
     setPImageUrl("/images/prod-oud-elixir.webp");
     setPActive(true);
-    setPVariants(makeDefaultVariants(`AMN-${stamp}`));
-    setBulkRows([makeBulkRow(0), makeBulkRow(1)]);
+    setPVariants(makeDefaultVariants(`AMN-${stamp}`, stockMode));
+    setBulkRows([
+      makeBulkRow(0, stockMode),
+      makeBulkRow(1, stockMode),
+    ]);
     setProdModalOpen(true);
   };
 
+  const switchSingleStockMode = (nextMode: "ML_POOL" | "BOTTLES") => {
+    if (editingProduct || pStockMode === nextMode) return;
+    const stamp = Date.now().toString().slice(-4);
+    setPStockMode(nextMode);
+    setPCategory(nextMode === "BOTTLES" ? "Men" : "Oud");
+    setPVariants(makeDefaultVariants(`AMN-${stamp}`, nextMode));
+  };
+
   const openEditProduct = (prod: Product) => {
+    const mode = prod.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL";
     setEditingProduct(prod);
     setModalMode("SINGLE");
+    setPStockMode(mode);
     setPName(prod.name);
     setPBrand(prod.brand);
     setPCategory(prod.category);
@@ -193,6 +273,7 @@ export default function CrmStockPage() {
         id: v.id,
         mlSize: v.mlSize,
         price: v.price != null ? String(v.price) : "",
+        stock: String(v.stock ?? 0),
         sku: v.sku,
       }))
     );
@@ -204,6 +285,13 @@ export default function CrmStockPage() {
     setMlMode("DELTA");
     setMlAmountStr("100");
     setMlNote("");
+  };
+
+  const openEditBottleModal = (product: Product, variant: ProductVariant) => {
+    setBottleTarget({ product, variant });
+    setBottleMode("DELTA");
+    setBottleAmountStr("5");
+    setBottleNote("");
   };
 
   const handleSinglePhotoUpload = async (file: File | undefined) => {
@@ -247,38 +335,49 @@ export default function CrmStockPage() {
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const totalMl = Math.max(0, parseInt(pStockMl, 10) || 0);
+    const totalMl =
+      pStockMode === "BOTTLES" ? 0 : Math.max(0, parseInt(pStockMl, 10) || 0);
     try {
       if (editingProduct) {
         await updateProduct(editingProduct.id, {
           name: pName,
           brand: pBrand,
           category: pCategory,
-          stockMl: canStock ? totalMl : undefined,
+          stockMode: pStockMode,
+          stockMl: pStockMode === "ML_POOL" && canStock ? totalMl : undefined,
           images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           isActive: pActive,
-          variants: showPrices
-            ? pVariants.map((v) => ({
-                id: v.id,
-                mlSize: v.mlSize,
-                price: Number(v.price) || 0,
-                sku: v.sku,
-              }))
-            : undefined,
+          variants:
+            showPrices || (pStockMode === "BOTTLES" && canStock)
+              ? pVariants.map((v) => ({
+                  id: v.id,
+                  mlSize: v.mlSize,
+                  price: showPrices ? Number(v.price) || 0 : undefined,
+                  stock:
+                    pStockMode === "BOTTLES" && canStock
+                      ? Math.max(0, parseInt(v.stock, 10) || 0)
+                      : undefined,
+                  sku: v.sku,
+                }))
+              : undefined,
         });
       } else {
         await createProduct({
           name: pName,
           brand: pBrand,
           category: pCategory,
-          stockMl: totalMl,
+          stockMode: pStockMode,
+          stockMl: pStockMode === "BOTTLES" ? 0 : totalMl,
           images: pImageUrl.trim() ? [pImageUrl.trim()] : undefined,
           variants: pVariants.map((v) => {
             const sizeMl = parseMlAmount(v.mlSize);
             return {
               mlSize: v.mlSize,
               price: Number(v.price) || 0,
-              stock: Math.floor(totalMl / Math.max(1, sizeMl)),
+              stock:
+                pStockMode === "BOTTLES"
+                  ? Math.max(0, parseInt(v.stock, 10) || 0)
+                  : Math.floor(totalMl / Math.max(1, sizeMl)),
               sku: v.sku,
             };
           }),
@@ -303,11 +402,42 @@ export default function CrmStockPage() {
     try {
       await createProductsBulk(
         validRows.map((r) => {
+          if (r.stockMode === "BOTTLES") {
+            return {
+              name: r.name.trim(),
+              brand: r.brand.trim() || "AMIN Signature",
+              category: r.category || "Men",
+              stockMode: "BOTTLES",
+              stockMl: 0,
+              images: r.imageUrl.trim() ? [r.imageUrl.trim()] : undefined,
+              variants: [
+                {
+                  mlSize: "50ml",
+                  price: Number(r.price50ml) || 0,
+                  stock: Math.max(0, parseInt(r.stock50ml, 10) || 0),
+                  sku: `${r.skuPrefix.trim()}-50`,
+                },
+                {
+                  mlSize: "100ml",
+                  price: Number(r.price100ml) || 0,
+                  stock: Math.max(0, parseInt(r.stock100ml, 10) || 0),
+                  sku: `${r.skuPrefix.trim()}-100`,
+                },
+                {
+                  mlSize: "200ml",
+                  price: Number(r.price200ml) || 0,
+                  stock: Math.max(0, parseInt(r.stock200ml, 10) || 0),
+                  sku: `${r.skuPrefix.trim()}-200`,
+                },
+              ],
+            };
+          }
           const totalMl = Math.max(0, parseInt(r.stockMl, 10) || 0);
           return {
             name: r.name.trim(),
             brand: r.brand.trim() || "AMIN Signature",
             category: r.category || "Oud",
+            stockMode: "ML_POOL",
             stockMl: totalMl,
             images: r.imageUrl.trim() ? [r.imageUrl.trim()] : undefined,
             variants: [
@@ -367,10 +497,52 @@ export default function CrmStockPage() {
     }
   };
 
+  const handleSaveBottleAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bottleTarget) return;
+    const val = parseInt(bottleAmountStr, 10);
+    if (
+      Number.isNaN(val) ||
+      (bottleMode === "DELTA" && val === 0) ||
+      (bottleMode === "SET" && val < 0)
+    ) {
+      showToast(
+        bottleMode === "SET"
+          ? "Enter a valid non-negative piece count"
+          : "Enter a non-zero piece adjustment"
+      );
+      return;
+    }
+    setSaving(true);
+    try {
+      await adjustBottleStock(
+        bottleTarget.variant.id,
+        val,
+        bottleMode,
+        bottleNote
+      );
+      setBottleTarget(null);
+      setBottleNote("");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Bottle qty update failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const previewNewMl = mlTarget
     ? mlMode === "SET"
       ? Math.max(0, parseInt(mlAmountStr, 10) || 0)
       : Math.max(0, (mlTarget.stockMl ?? 0) + (parseInt(mlAmountStr, 10) || 0))
+    : 0;
+
+  const previewNewBottleQty = bottleTarget
+    ? bottleMode === "SET"
+      ? Math.max(0, parseInt(bottleAmountStr, 10) || 0)
+      : Math.max(
+          0,
+          (bottleTarget.variant.stock ?? 0) + (parseInt(bottleAmountStr, 10) || 0)
+        )
     : 0;
 
   return (
@@ -383,10 +555,11 @@ export default function CrmStockPage() {
           </span>
           <div>
             <h1 className="font-serif text-xl font-bold text-white sm:text-2xl">
-              Central Inventory &amp; ML Pool
+              Central Inventory &amp; Stock
             </h1>
             <p className="text-xs text-[#C5A059]">
-              Bulk milliliter stock shared across 3ml, 6ml &amp; 12ml bottles
+              Attars in bulk ML pools (3/6/12ml) &middot; Perfumes in bottle
+              pieces (50/100/200ml)
             </p>
           </div>
         </div>
@@ -394,14 +567,21 @@ export default function CrmStockPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => openAddProduct("SINGLE")}
+              onClick={() => openAddProduct("SINGLE", "ML_POOL")}
               className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#D4AF37] px-3.5 py-2 text-xs font-bold uppercase text-[#121212] hover:bg-[#C5A059]"
             >
               <PackagePlus className="h-3.5 w-3.5" /> Add Product
             </button>
             <button
               type="button"
-              onClick={() => openAddProduct("BULK")}
+              onClick={() => openAddProduct("SINGLE", "BOTTLES")}
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#D4AF37]/60 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-[#D4AF37] hover:bg-white/20"
+            >
+              <PackagePlus className="h-3.5 w-3.5" /> Add Perfume (Bottles)
+            </button>
+            <button
+              type="button"
+              onClick={() => openAddProduct("BULK", "ML_POOL")}
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#C5A059]/45 bg-white/10 px-3.5 py-2 text-xs font-bold uppercase text-white hover:bg-white/20"
             >
               <Layers className="h-3.5 w-3.5 text-[#D4AF37]" /> Bulk Add
@@ -451,23 +631,56 @@ export default function CrmStockPage() {
                 className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
               />
             </div>
-            <button
-              type="button"
-              onClick={() => setLowStockOnly(!lowStockOnly)}
-              className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-2 text-xs font-semibold ${
-                lowStockOnly
-                  ? "border border-[#B45309]/40 bg-[#B45309]/10 text-[#B45309]"
-                  : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
-              }`}
-            >
-              <AlertTriangle className="h-3.5 w-3.5" /> Low Stock Only
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "All Items" },
+                  { id: "ML_POOL", label: "Attars (ML)" },
+                  { id: "BOTTLES", label: "Perfumes (Bottles)" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStockTypeFilter(f.id)}
+                  className={`rounded-[4px] border px-2.5 py-2 text-[11px] font-bold transition-colors ${
+                    stockTypeFilter === f.id
+                      ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                      : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setLowStockOnly(!lowStockOnly)}
+                className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-2 text-xs font-semibold ${
+                  lowStockOnly
+                    ? "border border-[#B45309]/40 bg-[#B45309]/10 text-[#B45309]"
+                    : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
+                }`}
+              >
+                <AlertTriangle className="h-3.5 w-3.5" /> Low Stock Only
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">
             {filteredProducts.map((prod) => {
+              const isBottleMode = prod.stockMode === "BOTTLES";
+              const activeVariants = prod.variants.filter(
+                (v) => v.isActive !== false
+              );
               const totalMl = prod.stockMl ?? 0;
               const lowMl = totalMl <= (prod.lowStockMlThreshold ?? 50);
+              const totalPcs = activeVariants.reduce(
+                (s, v) => s + Math.max(0, v.stock),
+                0
+              );
+              const lowBottles = activeVariants.some(
+                (v) => v.stock <= (v.lowStockThreshold ?? 5)
+              );
 
               return (
                 <div key={prod.id} className="amin-card p-4 text-xs">
@@ -487,16 +700,33 @@ export default function CrmStockPage() {
                           <p className="truncate font-serif text-lg font-bold text-[#121212]">
                             {prod.name}
                           </p>
-                          <span
-                            className={`rounded-[4px] px-2.5 py-0.5 text-[11px] font-bold ${
-                              totalMl <= 0
-                                ? "bg-[#B91C1C]/10 text-[#B91C1C]"
-                                : lowMl
-                                ? "bg-[#B45309]/15 text-[#B45309]"
-                                : "bg-[#157A4F]/10 text-[#157A4F]"
-                            }`}
-                          >
-                            {formatVolumeMl(totalMl)} available
+                          {isBottleMode ? (
+                            <span
+                              className={`rounded-[4px] px-2.5 py-0.5 text-[11px] font-bold ${
+                                totalPcs <= 0
+                                  ? "bg-[#B91C1C]/10 text-[#B91C1C]"
+                                  : lowBottles
+                                  ? "bg-[#B45309]/15 text-[#B45309]"
+                                  : "bg-[#157A4F]/10 text-[#157A4F]"
+                              }`}
+                            >
+                              {totalPcs} bottles available
+                            </span>
+                          ) : (
+                            <span
+                              className={`rounded-[4px] px-2.5 py-0.5 text-[11px] font-bold ${
+                                totalMl <= 0
+                                  ? "bg-[#B91C1C]/10 text-[#B91C1C]"
+                                  : lowMl
+                                  ? "bg-[#B45309]/15 text-[#B45309]"
+                                  : "bg-[#157A4F]/10 text-[#157A4F]"
+                              }`}
+                            >
+                              {formatVolumeMl(totalMl)} available
+                            </span>
+                          )}
+                          <span className="shrink-0 rounded-[4px] border border-[#C5A059]/40 bg-[#F9F6F0] px-2 py-0.5 text-[10px] font-bold uppercase text-[#9C7A38]">
+                            {isBottleMode ? "Perfume · Bottles" : "Attar · ML Pool"}
                           </span>
                           {!prod.isActive && (
                             <span className="shrink-0 rounded-[4px] bg-neutral-200 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
@@ -511,7 +741,7 @@ export default function CrmStockPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {canStock && (
+                      {canStock && !isBottleMode && (
                         <button
                           type="button"
                           onClick={() => openEditMlModal(prod)}
@@ -545,26 +775,48 @@ export default function CrmStockPage() {
                     </div>
                   </div>
 
-                  {/* Read-only variant list derived from shared ML pool (NO accidental -/+ click buttons) */}
+                  {/* Variants: per-bottle pieces & Edit Qty for Perfumes OR derived ML deduction for Attars */}
                   <div className="mt-3 grid gap-2 border-t border-[#E5DFD3] pt-3 sm:grid-cols-3">
-                    {prod.variants
-                      .filter((v) => v.isActive !== false)
-                      .map((v) => {
-                        const unitMl = parseMlAmount(v.mlSize);
-                        return (
-                          <div
-                            key={v.id}
-                            className="flex items-center justify-between rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-2"
-                          >
-                            <div>
-                              <p className="font-bold text-[#121212]">
-                                {v.mlSize}
-                                {showPrices ? ` · ${formatINR(v.price)}` : ""}
-                              </p>
-                              <p className="font-mono text-[10px] text-[#666666]">
-                                SKU {v.sku}
-                              </p>
+                    {activeVariants.map((v) => {
+                      const unitMl = parseMlAmount(v.mlSize);
+                      return (
+                        <div
+                          key={v.id}
+                          className="flex items-center justify-between gap-2 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#121212]">
+                              {v.mlSize}
+                              {showPrices ? ` · ${formatINR(v.price)}` : ""}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-[#666666]">
+                              SKU {v.sku}
+                            </p>
+                          </div>
+                          {isBottleMode ? (
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <span
+                                className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-bold ${
+                                  v.stock <= 0
+                                    ? "border-[#B91C1C]/30 bg-[#B91C1C]/10 text-[#B91C1C]"
+                                    : v.stock <= (v.lowStockThreshold ?? 5)
+                                    ? "border-[#B45309]/30 bg-[#B45309]/10 text-[#B45309]"
+                                    : "border-[#157A4F]/30 bg-[#157A4F]/10 text-[#157A4F]"
+                                }`}
+                              >
+                                {v.stock} pcs
+                              </span>
+                              {canStock && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditBottleModal(prod, v)}
+                                  className="rounded-[4px] bg-[#121212] px-2 py-1 text-[10px] font-bold text-[#D4AF37] hover:bg-neutral-800"
+                                >
+                                  Edit Qty
+                                </button>
+                              )}
                             </div>
+                          ) : (
                             <span
                               className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-bold ${
                                 totalMl < unitMl
@@ -574,9 +826,10 @@ export default function CrmStockPage() {
                             >
                               -{unitMl} ml / sale
                             </span>
-                          </div>
-                        );
-                      })}
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -620,10 +873,12 @@ export default function CrmStockPage() {
                         : "bg-[#B91C1C]/10 text-[#B91C1C]"
                     }`}
                   >
-                    {entry.change >= 0 ? `+${entry.change}` : entry.change} ml
+                    {entry.change >= 0 ? `+${entry.change}` : entry.change}{" "}
+                    {entry.stockMode === "BOTTLES" ? "pcs" : "ml"}
                   </span>
                   <p className="mt-1 text-[11px] font-semibold text-[#666666]">
-                    Bal: {entry.balanceAfter} ml
+                    Bal: {entry.balanceAfter}{" "}
+                    {entry.stockMode === "BOTTLES" ? "pcs" : "ml"}
                   </p>
                 </div>
               </div>
@@ -746,6 +1001,122 @@ export default function CrmStockPage() {
         </div>
       )}
 
+      {/* Intentional Edit Bottle Pieces Modal (Perfumes) */}
+      {bottleTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleSaveBottleAdjustment}
+            className="w-full max-w-sm space-y-4 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-5 text-xs text-[#121212] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-[#121212]">
+                  Edit Bottle Quantity ({bottleTarget.variant.mlSize})
+                </h2>
+                <p className="text-[11px] text-[#666666]">
+                  {bottleTarget.product.name} &middot; Current:{" "}
+                  <strong className="text-[#121212]">
+                    {bottleTarget.variant.stock} pcs
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBottleTarget(null)}
+                aria-label="Close bottle stock modal"
+                className="rounded-[4px] p-1 text-[#666666] hover:bg-white hover:text-[#121212]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setBottleMode("DELTA");
+                  setBottleAmountStr("5");
+                }}
+                className={`rounded-[4px] border py-2 text-[11px] font-bold uppercase ${
+                  bottleMode === "DELTA"
+                    ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                    : "border-[#E5DFD3] bg-white text-[#666666]"
+                }`}
+              >
+                Add / Deduct Pcs
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBottleMode("SET");
+                  setBottleAmountStr(String(bottleTarget.variant.stock ?? 0));
+                }}
+                className={`rounded-[4px] border py-2 text-[11px] font-bold uppercase ${
+                  bottleMode === "SET"
+                    ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                    : "border-[#E5DFD3] bg-white text-[#666666]"
+                }`}
+              >
+                Set Exact Pieces
+              </button>
+            </div>
+
+            <div>
+              <label className="font-semibold">
+                {bottleMode === "SET"
+                  ? "New Bottle Count (pcs)"
+                  : "Change in pieces (+ to restock, - to deduct)"}
+              </label>
+              <input
+                type="number"
+                required
+                value={bottleAmountStr}
+                onChange={(e) => setBottleAmountStr(e.target.value)}
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-sm font-bold text-[#121212] outline-none focus:border-[#C5A059]"
+              />
+              {bottleMode === "DELTA" && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {["1", "5", "10", "25", "-1"].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setBottleAmountStr(preset)}
+                      className="rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1 text-[10px] font-bold text-[#121212] hover:border-[#C5A059]"
+                    >
+                      {Number(preset) > 0 ? `+${preset} pcs` : `${preset} pc`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 rounded-[4px] border border-[#C5A059]/30 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#121212]">
+                New Balance Preview:{" "}
+                <span className="text-[#157A4F]">
+                  {previewNewBottleQty} pcs
+                </span>
+              </p>
+            </div>
+
+            <div>
+              <label className="font-semibold">Reason / Batch Note</label>
+              <input
+                value={bottleNote}
+                onChange={(e) => setBottleNote(e.target.value)}
+                placeholder="e.g. Restocked 100ml boxed bottles"
+                className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-xs outline-none focus:border-[#C5A059]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full rounded-[4px] bg-[#121212] py-3 font-bold uppercase tracking-wider text-[#D4AF37] hover:bg-neutral-800 disabled:opacity-50"
+            >
+              {saving ? "Updating Bottles..." : "Save Bottle Stock"}
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Product Single / Bulk Add & Edit Modal */}
       {prodModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
@@ -807,6 +1178,82 @@ export default function CrmStockPage() {
 
             {modalMode === "SINGLE" || editingProduct ? (
               <form onSubmit={handleSaveProduct} className="mt-4 space-y-3.5">
+                {/* Two Item Type Sections: Attar (ML Pool) vs Perfume (Bottles / Pieces) */}
+                {!editingProduct ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#666666]">
+                      Select Product Type Section
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => switchSingleStockMode("ML_POOL")}
+                        className={`rounded-[4px] border p-2.5 text-left transition-colors ${
+                          pStockMode === "ML_POOL"
+                            ? "border-[#121212] bg-[#121212] text-white"
+                            : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#121212]"
+                        }`}
+                      >
+                        <p
+                          className={`text-xs font-bold ${
+                            pStockMode === "ML_POOL"
+                              ? "text-[#D4AF37]"
+                              : "text-[#121212]"
+                          }`}
+                        >
+                          Attar (Liters / ML Pool)
+                        </p>
+                        <p
+                          className={`mt-0.5 text-[10px] ${
+                            pStockMode === "ML_POOL"
+                              ? "text-white/75"
+                              : "text-[#666666]"
+                          }`}
+                        >
+                          Bulk ml shared across 3ml, 6ml, 12ml
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchSingleStockMode("BOTTLES")}
+                        className={`rounded-[4px] border p-2.5 text-left transition-colors ${
+                          pStockMode === "BOTTLES"
+                            ? "border-[#121212] bg-[#121212] text-white"
+                            : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#121212]"
+                        }`}
+                      >
+                        <p
+                          className={`text-xs font-bold ${
+                            pStockMode === "BOTTLES"
+                              ? "text-[#D4AF37]"
+                              : "text-[#121212]"
+                          }`}
+                        >
+                          Perfume (Per-Bottle Qty)
+                        </p>
+                        <p
+                          className={`mt-0.5 text-[10px] ${
+                            pStockMode === "BOTTLES"
+                              ? "text-white/75"
+                              : "text-[#666666]"
+                          }`}
+                        >
+                          Pieces per 50ml, 100ml, 200ml bottle
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-[4px] border border-[#C5A059]/40 bg-white px-3 py-1.5 text-[11px] font-bold text-[#121212]">
+                    Tracking Mode:{" "}
+                    <span className="text-[#9C7A38]">
+                      {pStockMode === "BOTTLES"
+                        ? "Perfume (Per-Bottle Pieces)"
+                        : "Attar (Bulk ML Pool)"}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-3 rounded-[4px] border border-[#E5DFD3] bg-white p-3">
                   <img
                     src={pImageUrl || "/images/prod-oud-elixir.webp"}
@@ -856,17 +1303,27 @@ export default function CrmStockPage() {
                 </div>
 
                 <div>
-                  <label className="font-semibold">Product Name</label>
+                  <label className="font-semibold">
+                    {pStockMode === "BOTTLES" ? "Perfume Name" : "Attar Name"}
+                  </label>
                   <input
                     required
                     value={pName}
                     onChange={(e) => setPName(e.target.value)}
-                    placeholder="e.g. Shahi Kashmiri Saffron"
+                    placeholder={
+                      pStockMode === "BOTTLES"
+                        ? "e.g. Velvet Amber Noir EDP"
+                        : "e.g. Shahi Kashmiri Saffron"
+                    }
                     className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-sm"
                   />
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5">
+                <div
+                  className={`grid gap-2.5 ${
+                    pStockMode === "BOTTLES" ? "grid-cols-2" : "grid-cols-3"
+                  }`}
+                >
                   <div>
                     <label className="font-semibold">Brand</label>
                     <input
@@ -890,17 +1347,19 @@ export default function CrmStockPage() {
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="font-semibold">Stock Pool (ml)</label>
-                    <input
-                      required
-                      type="number"
-                      min={0}
-                      value={pStockMl}
-                      onChange={(e) => setPStockMl(e.target.value)}
-                      className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-2 text-xs font-bold"
-                    />
-                  </div>
+                  {pStockMode === "ML_POOL" && (
+                    <div>
+                      <label className="font-semibold">Stock Pool (ml)</label>
+                      <input
+                        required
+                        type="number"
+                        min={0}
+                        value={pStockMl}
+                        onChange={(e) => setPStockMl(e.target.value)}
+                        className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {editingProduct && (
@@ -916,12 +1375,18 @@ export default function CrmStockPage() {
 
                 <div className="space-y-2 border-t border-[#E5DFD3] pt-3">
                   <p className="font-bold uppercase tracking-wider text-[#666666]">
-                    Bottle Sizes &amp; Prices (3ml / 6ml / 12ml)
+                    {pStockMode === "BOTTLES"
+                      ? "Bottle Sizes, Prices & Pieces (50ml / 100ml / 200ml)"
+                      : "Bottle Sizes & Prices (3ml / 6ml / 12ml)"}
                   </p>
                   {pVariants.map((v, idx) => (
                     <div
                       key={idx}
-                      className="grid grid-cols-3 gap-2 rounded-[4px] border border-[#E5DFD3] bg-white p-2"
+                      className={`grid gap-2 rounded-[4px] border border-[#E5DFD3] bg-white p-2 ${
+                        pStockMode === "BOTTLES"
+                          ? "grid-cols-4"
+                          : "grid-cols-3"
+                      }`}
                     >
                       <input
                         required
@@ -933,7 +1398,7 @@ export default function CrmStockPage() {
                             )
                           )
                         }
-                        placeholder="3ml"
+                        placeholder={pStockMode === "BOTTLES" ? "50ml" : "3ml"}
                         className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5"
                       />
                       {showPrices ? (
@@ -956,6 +1421,24 @@ export default function CrmStockPage() {
                           Hidden
                         </span>
                       )}
+                      {pStockMode === "BOTTLES" && (
+                        <input
+                          required
+                          type="number"
+                          min={0}
+                          value={v.stock}
+                          onChange={(e) =>
+                            setPVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, stock: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Qty (pcs)"
+                          aria-label={`Bottle pieces for ${v.mlSize || `row ${idx + 1}`}`}
+                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2 py-1.5 font-bold"
+                        />
+                      )}
                       <input
                         required
                         value={v.sku}
@@ -977,11 +1460,19 @@ export default function CrmStockPage() {
                       onClick={() =>
                         setPVariants((prev) => [
                           ...prev,
-                          {
-                            mlSize: "24ml",
-                            price: "2199",
-                            sku: `AMN-${Date.now().toString().slice(-4)}-${prev.length + 1}`,
-                          },
+                          pStockMode === "BOTTLES"
+                            ? {
+                                mlSize: "150ml",
+                                price: "2999",
+                                stock: "5",
+                                sku: `AMN-${Date.now().toString().slice(-4)}-${prev.length + 1}`,
+                              }
+                            : {
+                                mlSize: "24ml",
+                                price: "2199",
+                                stock: "",
+                                sku: `AMN-${Date.now().toString().slice(-4)}-${prev.length + 1}`,
+                              },
                         ])
                       }
                       className="text-[11px] font-bold text-[#9C7A38] underline"
@@ -1000,7 +1491,9 @@ export default function CrmStockPage() {
                     ? "Saving..."
                     : editingProduct
                     ? "Save Changes"
-                    : "Create Fragrance"}
+                    : pStockMode === "BOTTLES"
+                    ? "Create Perfume (Bottles)"
+                    : "Create Attar (ML Pool)"}
                 </button>
               </form>
             ) : (
@@ -1009,14 +1502,60 @@ export default function CrmStockPage() {
                 className="mt-4 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] font-medium text-[#666666]">
-                    Add multiple fragrances with 3ml / 6ml / 12ml sizes (
-                    {bulkRows.length} rows)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold text-[#121212]">
+                      Bulk Section:
+                    </span>
+                    <div className="flex rounded-[4px] border border-[#E5DFD3] bg-white p-0.5 text-[10px] font-bold uppercase">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkDefaultType("ML_POOL");
+                          setBulkRows((prev) =>
+                            prev.map((r) =>
+                              !r.name.trim()
+                                ? { ...r, stockMode: "ML_POOL", category: "Oud" }
+                                : r
+                            )
+                          );
+                        }}
+                        className={`rounded-[3px] px-2.5 py-1 ${
+                          bulkDefaultType === "ML_POOL"
+                            ? "bg-[#121212] text-[#D4AF37]"
+                            : "text-[#666666]"
+                        }`}
+                      >
+                        Attars (ML)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkDefaultType("BOTTLES");
+                          setBulkRows((prev) =>
+                            prev.map((r) =>
+                              !r.name.trim()
+                                ? { ...r, stockMode: "BOTTLES", category: "Men" }
+                                : r
+                            )
+                          );
+                        }}
+                        className={`rounded-[3px] px-2.5 py-1 ${
+                          bulkDefaultType === "BOTTLES"
+                            ? "bg-[#121212] text-[#D4AF37]"
+                            : "text-[#666666]"
+                        }`}
+                      >
+                        Perfumes (Bottles)
+                      </button>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
-                      setBulkRows((prev) => [...prev, makeBulkRow(prev.length)])
+                      setBulkRows((prev) => [
+                        ...prev,
+                        makeBulkRow(prev.length, bulkDefaultType),
+                      ])
                     }
                     className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-[11px] font-bold text-[#121212] hover:border-[#121212]"
                   >
@@ -1124,7 +1663,11 @@ export default function CrmStockPage() {
                               )
                             )
                           }
-                          placeholder="Fragrance Name *"
+                          placeholder={
+                            row.stockMode === "BOTTLES"
+                              ? "Perfume Name *"
+                              : "Attar Name *"
+                          }
                           className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs sm:col-span-2"
                         />
                         <select
@@ -1146,90 +1689,233 @@ export default function CrmStockPage() {
                             </option>
                           ))}
                         </select>
-                        <input
-                          required
-                          type="number"
-                          min={0}
-                          value={row.stockMl}
-                          onChange={(e) =>
-                            setBulkRows((prev) =>
-                              prev.map((it) =>
-                                it.key === row.key
-                                  ? { ...it, stockMl: e.target.value }
-                                  : it
+                        {row.stockMode === "ML_POOL" ? (
+                          <input
+                            required
+                            type="number"
+                            min={0}
+                            value={row.stockMl}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, stockMl: e.target.value }
+                                    : it
+                                )
                               )
-                            )
-                          }
-                          placeholder="Stock Pool (ml)"
-                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs font-bold"
-                        />
+                            }
+                            placeholder="Stock Pool (ml)"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs font-bold"
+                          />
+                        ) : (
+                          <input
+                            required
+                            value={row.skuPrefix}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, skuPrefix: e.target.value }
+                                    : it
+                                )
+                              )
+                            }
+                            placeholder="SKU Prefix *"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 font-mono text-xs"
+                          />
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        <input
-                          required
-                          type="number"
-                          value={row.price3ml}
-                          onChange={(e) =>
-                            setBulkRows((prev) =>
-                              prev.map((it) =>
-                                it.key === row.key
-                                  ? { ...it, price3ml: e.target.value }
-                                  : it
+                      {row.stockMode === "BOTTLES" ? (
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className="space-y-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1.5">
+                            <span className="block text-[10px] font-bold text-[#666666]">
+                              50ml Bottle
+                            </span>
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                required
+                                type="number"
+                                value={row.price50ml}
+                                onChange={(e) =>
+                                  setBulkRows((prev) =>
+                                    prev.map((it) =>
+                                      it.key === row.key
+                                        ? { ...it, price50ml: e.target.value }
+                                        : it
+                                    )
+                                  )
+                                }
+                                placeholder="₹ Price"
+                                className="rounded-[3px] border border-[#E5DFD3] bg-white px-1.5 py-1 text-[11px]"
+                              />
+                              <input
+                                required
+                                type="number"
+                                min={0}
+                                value={row.stock50ml}
+                                onChange={(e) =>
+                                  setBulkRows((prev) =>
+                                    prev.map((it) =>
+                                      it.key === row.key
+                                        ? { ...it, stock50ml: e.target.value }
+                                        : it
+                                    )
+                                  )
+                                }
+                                placeholder="Pcs"
+                                className="rounded-[3px] border border-[#E5DFD3] bg-white px-1.5 py-1 text-[11px] font-bold"
+                              />
+                            </div>
+                          </div>
+                          <div className="space-y-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1.5">
+                            <span className="block text-[10px] font-bold text-[#666666]">
+                              100ml Bottle
+                            </span>
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                required
+                                type="number"
+                                value={row.price100ml}
+                                onChange={(e) =>
+                                  setBulkRows((prev) =>
+                                    prev.map((it) =>
+                                      it.key === row.key
+                                        ? { ...it, price100ml: e.target.value }
+                                        : it
+                                    )
+                                  )
+                                }
+                                placeholder="₹ Price"
+                                className="rounded-[3px] border border-[#E5DFD3] bg-white px-1.5 py-1 text-[11px]"
+                              />
+                              <input
+                                required
+                                type="number"
+                                min={0}
+                                value={row.stock100ml}
+                                onChange={(e) =>
+                                  setBulkRows((prev) =>
+                                    prev.map((it) =>
+                                      it.key === row.key
+                                        ? { ...it, stock100ml: e.target.value }
+                                        : it
+                                    )
+                                  )
+                                }
+                                placeholder="Pcs"
+                                className="rounded-[3px] border border-[#E5DFD3] bg-white px-1.5 py-1 text-[11px] font-bold"
+                              />
+                            </div>
+                          </div>
+                          <div className="space-y-1 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1.5">
+                            <span className="block text-[10px] font-bold text-[#666666]">
+                              200ml Bottle
+                            </span>
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                required
+                                type="number"
+                                value={row.price200ml}
+                                onChange={(e) =>
+                                  setBulkRows((prev) =>
+                                    prev.map((it) =>
+                                      it.key === row.key
+                                        ? { ...it, price200ml: e.target.value }
+                                        : it
+                                    )
+                                  )
+                                }
+                                placeholder="₹ Price"
+                                className="rounded-[3px] border border-[#E5DFD3] bg-white px-1.5 py-1 text-[11px]"
+                              />
+                              <input
+                                required
+                                type="number"
+                                min={0}
+                                value={row.stock200ml}
+                                onChange={(e) =>
+                                  setBulkRows((prev) =>
+                                    prev.map((it) =>
+                                      it.key === row.key
+                                        ? { ...it, stock200ml: e.target.value }
+                                        : it
+                                    )
+                                  )
+                                }
+                                placeholder="Pcs"
+                                className="rounded-[3px] border border-[#E5DFD3] bg-white px-1.5 py-1 text-[11px] font-bold"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          <input
+                            required
+                            type="number"
+                            value={row.price3ml}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, price3ml: e.target.value }
+                                    : it
+                                )
                               )
-                            )
-                          }
-                          placeholder="3ml ₹"
-                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          required
-                          type="number"
-                          value={row.price6ml}
-                          onChange={(e) =>
-                            setBulkRows((prev) =>
-                              prev.map((it) =>
-                                it.key === row.key
-                                  ? { ...it, price6ml: e.target.value }
-                                  : it
+                            }
+                            placeholder="3ml ₹"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
+                          />
+                          <input
+                            required
+                            type="number"
+                            value={row.price6ml}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, price6ml: e.target.value }
+                                    : it
+                                )
                               )
-                            )
-                          }
-                          placeholder="6ml ₹"
-                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          required
-                          type="number"
-                          value={row.price12ml}
-                          onChange={(e) =>
-                            setBulkRows((prev) =>
-                              prev.map((it) =>
-                                it.key === row.key
-                                  ? { ...it, price12ml: e.target.value }
-                                  : it
+                            }
+                            placeholder="6ml ₹"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
+                          />
+                          <input
+                            required
+                            type="number"
+                            value={row.price12ml}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, price12ml: e.target.value }
+                                    : it
+                                )
                               )
-                            )
-                          }
-                          placeholder="12ml ₹"
-                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          required
-                          value={row.skuPrefix}
-                          onChange={(e) =>
-                            setBulkRows((prev) =>
-                              prev.map((it) =>
-                                it.key === row.key
-                                  ? { ...it, skuPrefix: e.target.value }
-                                  : it
+                            }
+                            placeholder="12ml ₹"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 text-xs"
+                          />
+                          <input
+                            required
+                            value={row.skuPrefix}
+                            onChange={(e) =>
+                              setBulkRows((prev) =>
+                                prev.map((it) =>
+                                  it.key === row.key
+                                    ? { ...it, skuPrefix: e.target.value }
+                                    : it
+                                )
                               )
-                            )
-                          }
-                          placeholder="SKU Prefix *"
-                          className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </div>
+                            }
+                            placeholder="SKU Prefix *"
+                            className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] px-2.5 py-1.5 font-mono text-xs"
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

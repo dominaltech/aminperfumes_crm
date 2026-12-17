@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const sb = getSupabaseAdmin();
   const { data, error } = await sb
     .from("StockLedger")
-    .select("*, variant:Variant(mlSize, sku, product:Product(name)), user:User(name)")
+    .select("*, variant:Variant(mlSize, sku, product:Product(*)), user:User(name)")
     .order("createdAt", { ascending: false })
     .limit(120);
 
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
       const v = row.variant as {
         mlSize?: string;
         sku?: string;
-        product?: { name?: string };
+        product?: { name?: string; stockMode?: string };
       } | null;
       const u = row.user as { name?: string } | null;
       return {
@@ -45,6 +45,8 @@ export async function GET(req: NextRequest) {
         reason: row.reason,
         refId: row.refId,
         userName: u?.name ?? "System",
+        stockMode:
+          v?.product?.stockMode === "BOTTLES" ? "BOTTLES" : "ML_POOL",
         note: row.note ?? null,
         timestamp: row.createdAt,
       };

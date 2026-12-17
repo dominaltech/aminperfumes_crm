@@ -182,16 +182,26 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await page.getByRole("button", { name: /Stock Ledger/i }).click();
     await expect(page.getByText(/MANUAL_ADJUST/i).first()).toBeVisible();
 
-    // Test Single & Bulk Add Product modals (Camera + Upload Photo, zero "compress" text)
+    // Test Single & Bulk Add Product modals (Attar ML Pool + Perfume Bottles sections, Camera + Upload Photo)
     await page.getByRole("button", { name: /^Bulk Add$/i }).click();
-    await expect(
-      page.getByText(/Add multiple fragrances with 3ml \/ 6ml \/ 12ml sizes/i)
-    ).toBeVisible();
+    await expect(page.getByText(/Bulk Section:/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Perfumes \(Bottles\)$/i }).last().click();
+    await expect(page.getByText(/50ml Bottle/i).first()).toBeVisible();
+    await expect(page.getByText(/100ml Bottle/i).first()).toBeVisible();
+    await expect(page.getByText(/200ml Bottle/i).first()).toBeVisible();
     await page.getByRole("button", { name: /^Single$/i }).click();
     await expect(page.getByText(/Upload Photo/i)).toBeVisible();
     await expect(page.getByText(/^Camera$/i)).toBeVisible();
     await expect(page.locator('input[capture="environment"]').first()).toBeAttached();
     await expect(page.getByText(/compress/i)).toHaveCount(0);
+    await expect(page.getByText(/Attar \(Liters \/ ML Pool\)/i)).toBeVisible();
+    await page.getByRole("button", { name: /Perfume \(Per-Bottle Qty\)/i }).click();
+    await expect(page.getByText(/Stock Pool \(ml\)/i)).toHaveCount(0);
+    await expect(
+      page.getByText(/Bottle Sizes, Prices & Pieces \(50ml \/ 100ml \/ 200ml\)/i)
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Attar \(Liters \/ ML Pool\)/i }).click();
+    await expect(page.getByText(/Stock Pool \(ml\)/i)).toBeVisible();
     await page.getByRole("button", { name: /Close modal/i }).click();
 
     // Verify Trash delete opens confirmation popup (then cancel safely)

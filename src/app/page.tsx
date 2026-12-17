@@ -456,6 +456,7 @@ export default function CrmBillingPage() {
               </div>
             ) : (
               filtered.map((product) => {
+                const isBottleMode = product.stockMode === "BOTTLES";
                 const cartUsedMl = cart
                   .filter((c) => c.productId === product.id)
                   .reduce(
@@ -468,6 +469,18 @@ export default function CrmBillingPage() {
                 );
                 const activeVariants = product.variants.filter(
                   (v) => v.isActive !== false
+                );
+                const remainingBottles = activeVariants.reduce(
+                  (sum, v) =>
+                    sum +
+                    Math.max(
+                      0,
+                      v.stock - (cart.find((c) => c.variantId === v.id)?.qty ?? 0)
+                    ),
+                  0
+                );
+                const isLowBottleStock = activeVariants.some(
+                  (v) => v.stock <= (v.lowStockThreshold ?? 5)
                 );
 
                 return (
@@ -487,19 +500,27 @@ export default function CrmBillingPage() {
                       />
                       <div className="min-w-0">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
-                          {product.category} &middot; {product.brand}
+                          {product.category} &middot; {product.brand} &middot;{" "}
+                          {isBottleMode ? "Bottles" : "Attar ML"}
                         </p>
                         <p className="truncate font-serif text-sm font-bold text-[#121212]">
                           {product.name}
                         </p>
                         <p
                           className={`text-[11px] font-semibold ${
-                            remainingMl <= (product.lowStockMlThreshold ?? 50)
+                            (
+                              isBottleMode
+                                ? remainingBottles <= 0 || isLowBottleStock
+                                : remainingMl <=
+                                  (product.lowStockMlThreshold ?? 50)
+                            )
                               ? "text-[#B45309]"
                               : "text-[#157A4F]"
                           }`}
                         >
-                          {formatVolumeMl(remainingMl)} left
+                          {isBottleMode
+                            ? `${remainingBottles} bottles left`
+                            : `${formatVolumeMl(remainingMl)} left`}
                         </p>
                       </div>
                     </div>
@@ -509,7 +530,10 @@ export default function CrmBillingPage() {
                         const mlVal = parseMlAmount(v.mlSize);
                         const inQty =
                           cart.find((c) => c.variantId === v.id)?.qty ?? 0;
-                        const soldOut = remainingMl < mlVal;
+                        const bottleLeft = Math.max(0, v.stock - inQty);
+                        const soldOut = isBottleMode
+                          ? bottleLeft <= 0
+                          : remainingMl < mlVal;
                         return (
                           <button
                             key={v.id}
@@ -526,6 +550,14 @@ export default function CrmBillingPage() {
                           >
                             {soldOut
                               ? `${v.mlSize} (Out)`
+                              : isBottleMode
+                              ? showPrices
+                                ? `${v.mlSize} · ${formatINR(v.price)} · ${bottleLeft} pcs${
+                                    inQty > 0 ? ` (×${inQty})` : ""
+                                  }`
+                                : `${v.mlSize} · ${bottleLeft} pcs${
+                                    inQty > 0 ? ` (×${inQty})` : ""
+                                  }`
                               : showPrices
                               ? `${v.mlSize} · ${formatINR(v.price)}${
                                   inQty > 0 ? ` ×${inQty}` : ""
