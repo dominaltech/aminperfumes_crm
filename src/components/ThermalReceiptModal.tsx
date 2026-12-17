@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Copy, Globe, Printer, Smartphone, X } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import { buildPlainReceiptText } from "@/lib/escpos";
+import { buildPlainReceiptText, formatReceiptPhone } from "@/lib/escpos";
 import { formatDateIST, formatINR } from "@/lib/format";
 import {
   appendPrinterLog,
@@ -140,7 +140,7 @@ export function ThermalReceiptModal({
               <p className="mt-0.5 text-[9px] leading-tight">
                 {settings.address}
               </p>
-              <p className="text-[9px]">Ph: {settings.phone}</p>
+              <p className="text-[9px]">Ph: {formatReceiptPhone(settings.phone)}</p>
             </div>
 
             <div className="my-1.5 space-y-0.5 border-b border-dashed border-neutral-400 pb-1.5 text-[9.5px]">

@@ -321,6 +321,8 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(page.getByText(/@aminperfumesin/i)).toBeVisible();
     await expect(page.getByText(/GSTIN/i)).toHaveCount(0);
     await expect(page.getByText(/Staff\s*:/i)).toHaveCount(0);
+    await expect(page.locator("#thermal-print-sheet")).not.toContainText("9850");
+    await expect(page.locator("#thermal-print-sheet")).toContainText("7020754990");
     await expect(
       page.getByRole("button", { name: /Direct Print/i })
     ).toBeVisible();

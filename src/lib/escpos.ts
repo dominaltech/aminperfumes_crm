@@ -12,6 +12,14 @@ function toAscii(str: string): string {
     .trim();
 }
 
+export function formatReceiptPhone(phone: string | null | undefined): string {
+  const parts = String(phone || "7020754990")
+    .split(/[/,|]+/)
+    .map((p) => p.trim())
+    .filter((p) => p && !p.replace(/\D/g, "").startsWith("9850"));
+  return parts.length > 0 ? parts.join(" / ") : "7020754990";
+}
+
 export function formatThermalINR(amount: number | null | undefined): string {
   if (amount === null || amount === undefined) return "Hidden";
   return `Rs.${Math.round(amount).toLocaleString("en-IN")}`;
@@ -125,7 +133,7 @@ export function buildReceiptEscPosBase64(
   for (const line of wrapThermalText(settings.address, cols)) {
     pushText(b, line);
   }
-  for (const line of wrapThermalText(`Ph: ${settings.phone}`, cols)) {
+  for (const line of wrapThermalText(`Ph: ${formatReceiptPhone(settings.phone)}`, cols)) {
     pushText(b, line);
   }
 
@@ -300,7 +308,7 @@ export function buildPlainReceiptText(
   }
   lines.push("The Scent of Trust");
   for (const l of wrapThermalText(settings.address, cols)) lines.push(l);
-  for (const l of wrapThermalText(`Ph: ${settings.phone}`, cols)) lines.push(l);
+  for (const l of wrapThermalText(`Ph: ${formatReceiptPhone(settings.phone)}`, cols)) lines.push(l);
   lines.push(divider);
   lines.push(...wrapThermalText(`Bill No : ${bill.billNo}`, cols));
   lines.push(...wrapThermalText(`Date    : ${formatDateIST(bill.createdAt)}`, cols));

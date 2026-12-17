@@ -44,7 +44,7 @@ const DEFAULT_SETTINGS: ShopSettings = {
   shopName: "AMIN Perfumes",
   address:
     "Shop No.5, Rahat Central Park, Siddheshwar Peth, Kidwai Chowk, Solapur-413001.",
-  phone: "7020754990 / 9850517086",
+  phone: "7020754990",
   gstin: "",
   invoiceFooter:
     "Thank you for choosing AMIN Perfumes. The Scent of Trust.",
