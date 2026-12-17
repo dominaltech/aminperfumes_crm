@@ -170,6 +170,19 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
     await expect(page.getByText(/ml available/i).first()).toBeVisible();
     await expect(page.getByText(/-\d+ ml \/ sale/i).first()).toBeVisible();
 
+    // Verify Inventory filter tabs: All Items -> Attars -> Perfumes -> Low Stock Only -> Attars (never stuck blank)
+    await page.getByRole("button", { name: /^Attars \(ML\)$/i }).click();
+    await expect(page.getByText(/ml available/i).first()).toBeVisible();
+    await page.getByRole("button", { name: /^Perfumes \(Bottles\)$/i }).click();
+    await page.getByRole("button", { name: /^Low Stock Only$/i }).click();
+    const lowStockHasCardsOrEmpty =
+      (await page.getByText(/available/i).count()) > 0 ||
+      (await page.getByText(/No Low Stock Items Right Now/i).count()) > 0;
+    expect(lowStockHasCardsOrEmpty).toBe(true);
+    await page.getByRole("button", { name: /^Attars \(ML\)$/i }).click();
+    await expect(page.getByText(/ml available/i).first()).toBeVisible();
+    await page.getByRole("button", { name: /^All Items$/i }).click();
+
     await page.getByRole("button", { name: /Edit Stock/i }).first().click();
     await page.locator('input[type="number"]').fill("15");
     await page.getByRole("button", { name: /Save Stock Update/i }).click();

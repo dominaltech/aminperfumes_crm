@@ -191,7 +191,7 @@ export default function CrmStockPage() {
       }
       if (lowStockOnly) {
         if (mode === "BOTTLES") {
-          const anyLow = p.variants.some(
+          const anyLow = (p.variants ?? []).some(
             (v) => v.isActive !== false && v.stock <= (v.lowStockThreshold ?? 5)
           );
           if (!anyLow) return false;
@@ -205,12 +205,12 @@ export default function CrmStockPage() {
           p.name.toLowerCase().includes(q) ||
           p.category.toLowerCase().includes(q) ||
           p.brand.toLowerCase().includes(q) ||
-          p.variants.some((v) => v.sku.toLowerCase().includes(q))
+          (p.variants ?? []).some((v) => v.sku.toLowerCase().includes(q))
         );
       }
       return true;
     });
-  }, [products, lowStockOnly, query]);
+  }, [products, stockTypeFilter, lowStockOnly, query]);
 
   if (!canStock && !canProducts) {
     return (
@@ -638,27 +638,36 @@ export default function CrmStockPage() {
                   { id: "ML_POOL", label: "Attars (ML)" },
                   { id: "BOTTLES", label: "Perfumes (Bottles)" },
                 ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setStockTypeFilter(f.id)}
-                  className={`rounded-[4px] border px-2.5 py-2 text-[11px] font-bold transition-colors ${
-                    stockTypeFilter === f.id
-                      ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
-                      : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+              ).map((f) => {
+                const isActivePill = !lowStockOnly && stockTypeFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setStockTypeFilter(f.id);
+                      setLowStockOnly(false);
+                    }}
+                    className={`rounded-[4px] border px-2.5 py-2 text-[11px] font-bold transition-colors ${
+                      isActivePill
+                        ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                        : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
               <button
                 type="button"
-                onClick={() => setLowStockOnly(!lowStockOnly)}
-                className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-2 text-xs font-semibold ${
+                onClick={() => {
+                  setStockTypeFilter("ALL");
+                  setLowStockOnly((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-[4px] border px-3 py-2 text-xs font-bold transition-colors ${
                   lowStockOnly
-                    ? "border border-[#B45309]/40 bg-[#B45309]/10 text-[#B45309]"
-                    : "border border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
+                    ? "border-[#B45309] bg-[#B45309] text-white"
+                    : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
                 }`}
               >
                 <AlertTriangle className="h-3.5 w-3.5" /> Low Stock Only
@@ -667,7 +676,36 @@ export default function CrmStockPage() {
           </div>
 
           <div className="space-y-3">
-            {filteredProducts.map((prod) => {
+            {filteredProducts.length === 0 ? (
+              <div className="amin-card p-8 text-center text-xs">
+                <p className="font-serif text-base font-bold text-[#121212]">
+                  {lowStockOnly
+                    ? "No Low Stock Items Right Now"
+                    : stockTypeFilter === "BOTTLES"
+                    ? "No Perfume Bottle Products Added Yet"
+                    : "No Matching Fragrances Found"}
+                </p>
+                <p className="mt-1 text-[#666666]">
+                  {lowStockOnly
+                    ? "All attar ML pools (above 50 ml) and bottle stocks (above 5 pcs) are healthy."
+                    : stockTypeFilter === "BOTTLES"
+                    ? 'Click "Add Perfume (Bottles)" above to add 50ml / 100ml / 200ml bottle perfumes.'
+                    : "Try clearing search text or viewing all inventory items."}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLowStockOnly(false);
+                    setStockTypeFilter("ALL");
+                    setQuery("");
+                  }}
+                  className="mt-3 rounded-[4px] bg-[#121212] px-4 py-2 text-[11px] font-bold uppercase text-[#D4AF37] hover:bg-neutral-800"
+                >
+                  Show All Items
+                </button>
+              </div>
+            ) : (
+              filteredProducts.map((prod) => {
               const isBottleMode = prod.stockMode === "BOTTLES";
               const activeVariants = prod.variants.filter(
                 (v) => v.isActive !== false
@@ -833,7 +871,8 @@ export default function CrmStockPage() {
                   </div>
                 </div>
               );
-            })}
+              })
+            )}
           </div>
         </>
       ) : (
