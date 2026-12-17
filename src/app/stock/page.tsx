@@ -233,6 +233,54 @@ export default function CrmStockPage() {
     });
   }, [products, stockTypeFilter, lowStockOnly, query]);
 
+  const filteredLedger = useMemo(() => {
+    const lowVariantIds = new Set<string>();
+    for (const p of products) {
+      const mode =
+        p.stockMode === "BOTTLES"
+          ? "BOTTLES"
+          : p.stockMode === "ITEMS"
+          ? "ITEMS"
+          : "ML_POOL";
+      if (mode === "BOTTLES" || mode === "ITEMS") {
+        for (const v of p.variants ?? []) {
+          if (v.isActive !== false && v.stock <= (v.lowStockThreshold ?? 5)) {
+            lowVariantIds.add(v.id);
+          }
+        }
+      } else if ((p.stockMl ?? 0) <= (p.lowStockMlThreshold ?? 50)) {
+        for (const v of p.variants ?? []) {
+          lowVariantIds.add(v.id);
+        }
+      }
+    }
+
+    return stockLedger.filter((entry) => {
+      const mode =
+        entry.stockMode === "BOTTLES"
+          ? "BOTTLES"
+          : entry.stockMode === "ITEMS"
+          ? "ITEMS"
+          : "ML_POOL";
+      if (stockTypeFilter !== "ALL" && mode !== stockTypeFilter) {
+        return false;
+      }
+      if (lowStockOnly && !lowVariantIds.has(entry.variantId)) {
+        return false;
+      }
+      if (query.trim()) {
+        const q = query.toLowerCase();
+        return (
+          entry.productName.toLowerCase().includes(q) ||
+          entry.sku.toLowerCase().includes(q) ||
+          entry.refId.toLowerCase().includes(q) ||
+          (entry.note ?? "").toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [stockLedger, products, stockTypeFilter, lowStockOnly, query]);
+
   if (!canStock && !canProducts) {
     return (
       <div className="amin-card p-8 text-center text-xs">
@@ -947,13 +995,81 @@ export default function CrmStockPage() {
           </div>
         </>
       ) : (
-        <div className="space-y-2.5">
-          {stockLedger.length === 0 ? (
+        <div className="space-y-3">
+          <div className="amin-card flex flex-wrap items-center gap-2 p-3.5">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search ledger by perfume, SKU, or ref..."
+                className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "All Items" },
+                  { id: "ML_POOL", label: "Attars (ML)" },
+                  { id: "BOTTLES", label: "Perfumes (Bottles)" },
+                  { id: "ITEMS", label: "Products / Items (Pcs)" },
+                ] as const
+              ).map((f) => {
+                const isActivePill = !lowStockOnly && stockTypeFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setStockTypeFilter(f.id);
+                      setLowStockOnly(false);
+                    }}
+                    className={`rounded-[4px] border px-2.5 py-2 text-[11px] font-bold transition-colors ${
+                      isActivePill
+                        ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                        : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setStockTypeFilter("ALL");
+                  setLowStockOnly((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-[4px] border px-3 py-2 text-xs font-bold transition-colors ${
+                  lowStockOnly
+                    ? "border-[#B45309] bg-[#B45309] text-white"
+                    : "border-[#E5DFD3] bg-white text-[#666666] hover:border-[#121212]"
+                }`}
+              >
+                <AlertTriangle className="h-3.5 w-3.5" /> Low Stock Only
+              </button>
+            </div>
+          </div>
+
+          {filteredLedger.length === 0 ? (
             <div className="amin-card p-8 text-center text-xs text-[#666666]">
-              No stock ledger activity logged yet.
+              No matching stock ledger activity.
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLowStockOnly(false);
+                    setStockTypeFilter("ALL");
+                    setQuery("");
+                  }}
+                  className="rounded-[4px] bg-[#121212] px-4 py-2 text-[11px] font-bold uppercase text-[#D4AF37]"
+                >
+                  Show All Entries
+                </button>
+              </div>
             </div>
           ) : (
-            stockLedger.map((entry) => (
+            filteredLedger.map((entry) => (
               <div
                 key={entry.id}
                 className="amin-card flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs"

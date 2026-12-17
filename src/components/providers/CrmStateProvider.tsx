@@ -39,6 +39,18 @@ import {
 
 const OFFLINE_QUEUE_KEY = "amin_crm_pwa_offline_bills";
 const OFFLINE_SNAPSHOT_KEY = "amin_crm_offline_snapshot_v1";
+const CRM_IDB_NAME = "amin_crm_local_store_v1";
+const CRM_IDB_STORE = "snapshots";
+
+interface SyncStamps {
+  settings: string;
+  products: string;
+  bills: string;
+  orders: string;
+  customers: string;
+  ledger: string;
+  staff: string;
+}
 
 const DEFAULT_SETTINGS: ShopSettings = {
   shopName: "AMIN Perfumes",
@@ -130,7 +142,7 @@ interface CrmStateContextValue {
     expectedRole: "ADMIN" | "MANAGER"
   ) => Promise<{ ok: boolean; error?: string }>;
   logoutStaff: () => void;
-  refreshAll: () => Promise<void>;
+  refreshAll: (force?: boolean) => Promise<void>;
   fetchAnalyticsRange: (
     range: "today" | "7d" | "month" | "all" | "custom",
     from?: string,
@@ -378,6 +390,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   interface OfflineSnapshot {
+    v?: string;
+    stamps?: SyncStamps;
     staffUser: AuthStaffUser;
     permissions: ManagerPermissions;
     settings: ShopSettings;
@@ -386,7 +400,86 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     bills: OfflineBillRecord[];
     onlineOrders: OnlineOrderRecord[];
     stockLedger: StockLedgerRecord[];
+    analytics?: AnalyticsSnapshot | null;
+    staffAccounts?: StaffAccountRecord[];
   }
+
+  const readSnapshotFromIdb = async (): Promise<OfflineSnapshot | null> => {
+    if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+      return null;
+    }
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(CRM_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(CRM_IDB_STORE)) {
+            db.createObjectStore(CRM_IDB_STORE, { keyPath: "key" });
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          try {
+            const tx = db.transaction(CRM_IDB_STORE, "readonly");
+            const getReq = tx.objectStore(CRM_IDB_STORE).get("main");
+            getReq.onsuccess = () => {
+              resolve((getReq.result?.data as OfflineSnapshot) ?? null);
+            };
+            getReq.onerror = () => resolve(null);
+          } catch {
+            resolve(null);
+          }
+        };
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  };
+
+  const writeSnapshotToIdb = async (snap: OfflineSnapshot) => {
+    if (typeof window === "undefined" || typeof indexedDB === "undefined") return;
+    try {
+      const req = indexedDB.open(CRM_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(CRM_IDB_STORE)) {
+          db.createObjectStore(CRM_IDB_STORE, { keyPath: "key" });
+        }
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          const tx = db.transaction(CRM_IDB_STORE, "readwrite");
+          tx.objectStore(CRM_IDB_STORE).put({ key: "main", data: snap });
+        } catch {
+          // ignore idb write errors
+        }
+      };
+    } catch {
+      // ignore idb errors
+    }
+  };
+
+  const clearSnapshotInIdb = async () => {
+    if (typeof window === "undefined" || typeof indexedDB === "undefined") return;
+    try {
+      const req = indexedDB.open(CRM_IDB_NAME, 1);
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          if (db.objectStoreNames.contains(CRM_IDB_STORE)) {
+            const tx = db.transaction(CRM_IDB_STORE, "readwrite");
+            tx.objectStore(CRM_IDB_STORE).delete("main");
+          }
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore
+    }
+  };
 
   const readOfflineSnapshot = (): OfflineSnapshot | null => {
     if (typeof window === "undefined") return null;
@@ -405,15 +498,30 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore storage quota errors
     }
+    void writeSnapshotToIdb(snap);
   };
 
   const clearOfflineSnapshot = () => {
     if (typeof window === "undefined") return;
     localStorage.removeItem(OFFLINE_SNAPSHOT_KEY);
+    void clearSnapshotInIdb();
   };
 
+  const syncCheckInFlightRef = useRef(false);
+  const currentSnapshotRef = useRef<OfflineSnapshot | null>(null);
+
   const loadAuthorizedData = useCallback(
-    async (user: AuthStaffUser, perms: ManagerPermissions) => {
+    async (
+      user: AuthStaffUser,
+      perms: ManagerPermissions,
+      options?: {
+        changedStamps?: Partial<SyncStamps>;
+        prevStamps?: SyncStamps;
+        nextV?: string;
+        nextStamps?: SyncStamps;
+        force?: boolean;
+      }
+    ) => {
       setLoading(true);
       try {
         const admin = user.role === "ADMIN";
@@ -430,6 +538,21 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           }
         };
 
+        const snap = currentSnapshotRef.current;
+        const force = options?.force !== false && !options?.prevStamps;
+        const prevS = options?.prevStamps;
+        const nextS = options?.nextStamps;
+        const hasPrev = Boolean(snap && prevS && nextS && !force);
+
+        const needSettings = !hasPrev || prevS!.settings !== nextS!.settings;
+        const needProducts = !hasPrev || prevS!.products !== nextS!.products;
+        const needCustomers = !hasPrev || prevS!.customers !== nextS!.customers;
+        const needBills = !hasPrev || prevS!.bills !== nextS!.bills;
+        const needOrders = !hasPrev || prevS!.orders !== nextS!.orders;
+        const needLedger = !hasPrev || prevS!.ledger !== nextS!.ledger;
+        const needAnalytics = !hasPrev || needBills || needOrders;
+        const needStaff = !hasPrev || prevS!.staff !== nextS!.staff;
+
         const includeInactive = admin || perms.canManageProducts;
         const [
           settingsRes,
@@ -441,45 +564,61 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           analyticsRes,
           staffRes,
         ] = await Promise.all([
-          safe(true, () => crmFetch<ShopSettings>("/settings"), DEFAULT_SETTINGS),
-          safe(
-            true,
-            () =>
-              crmFetch<Product[]>(
-                `/products${includeInactive ? "?includeInactive=true" : ""}`
-              ),
-            []
-          ),
-          safe(
-            admin || perms.canViewCustomers,
-            () => crmFetch<CustomerRecord[]>("/customers"),
-            []
-          ),
-          safe(
-            admin || perms.canViewBills || user.role === "HELPER",
-            () => crmFetch<OfflineBillRecord[]>("/bills"),
-            []
-          ),
-          safe(
-            admin || perms.canManageOrders,
-            () => crmFetch<OnlineOrderRecord[]>("/orders"),
-            []
-          ),
-          safe(
-            admin || perms.canManageStock,
-            () => crmFetch<StockLedgerRecord[]>("/stock/ledger"),
-            []
-          ),
-          safe(
-            admin || perms.canViewAnalytics,
-            () => crmFetch<AnalyticsSnapshot>("/analytics/summary"),
-            null
-          ),
-          safe(
-            admin,
-            () => crmFetch<StaffAccountRecord[]>("/staff"),
-            []
-          ),
+          needSettings
+            ? safe(true, () => crmFetch<ShopSettings>("/settings"), snap?.settings ?? DEFAULT_SETTINGS)
+            : Promise.resolve(snap!.settings),
+          needProducts
+            ? safe(
+              true,
+              () =>
+                crmFetch<Product[]>(
+                  `/products${includeInactive ? "?includeInactive=true" : ""}`
+                ),
+              snap?.products ?? []
+            )
+            : Promise.resolve(snap!.products),
+          needCustomers
+            ? safe(
+              admin || perms.canViewCustomers,
+              () => crmFetch<CustomerRecord[]>("/customers"),
+              snap?.customers ?? []
+            )
+            : Promise.resolve(snap!.customers),
+          needBills
+            ? safe(
+              admin || perms.canViewBills || user.role === "HELPER",
+              () => crmFetch<OfflineBillRecord[]>("/bills"),
+              snap?.bills ?? []
+            )
+            : Promise.resolve(snap!.bills),
+          needOrders
+            ? safe(
+              admin || perms.canManageOrders,
+              () => crmFetch<OnlineOrderRecord[]>("/orders"),
+              snap?.onlineOrders ?? []
+            )
+            : Promise.resolve(snap!.onlineOrders),
+          needLedger
+            ? safe(
+              admin || perms.canManageStock,
+              () => crmFetch<StockLedgerRecord[]>("/stock/ledger"),
+              snap?.stockLedger ?? []
+            )
+            : Promise.resolve(snap!.stockLedger),
+          needAnalytics
+            ? safe(
+              admin || perms.canViewAnalytics,
+              () => crmFetch<AnalyticsSnapshot>("/analytics/summary"),
+              snap?.analytics ?? null
+            )
+            : Promise.resolve(snap?.analytics ?? null),
+          needStaff
+            ? safe(
+              admin,
+              () => crmFetch<StaffAccountRecord[]>("/staff"),
+              snap?.staffAccounts ?? []
+            )
+            : Promise.resolve(snap?.staffAccounts ?? []),
         ]);
 
         setSettings(settingsRes);
@@ -500,7 +639,9 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           !admin && settingsRes.managerPermissions
             ? settingsRes.managerPermissions
             : perms;
-        writeOfflineSnapshot({
+        const nextSnap: OfflineSnapshot = {
+          v: options?.nextV ?? snap?.v,
+          stamps: options?.nextStamps ?? snap?.stamps,
           staffUser: user,
           permissions: resolvedPerms,
           settings: settingsRes,
@@ -509,10 +650,16 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           bills: billsRes,
           onlineOrders: ordersRes,
           stockLedger: ledgerRes,
-        });
+          analytics: analyticsRes,
+          staffAccounts: staffRes,
+        };
+        currentSnapshotRef.current = nextSnap;
+        writeOfflineSnapshot(nextSnap);
 
-        const imgUrls = productsRes.flatMap((p) => p.images || []);
-        void syncCrmMediaCache(imgUrls);
+        if (needProducts) {
+          const imgUrls = productsRes.flatMap((p) => p.images || []);
+          void syncCrmMediaCache(imgUrls);
+        }
       } finally {
         setLoading(false);
       }
@@ -520,54 +667,108 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const refreshAll = useCallback(async () => {
-    const { accessToken } = getCrmTokens();
-    if (!accessToken) {
-      setStaffUser(null);
-      setReady(true);
-      return;
-    }
-    try {
-      const me = await Promise.race([
-        crmFetch<{
-          user: AuthStaffUser;
-          role: StaffRole;
-          managerPermissions?: ManagerPermissions;
-        }>("/auth/me"),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Session timeout")), 8000)
-        ),
-      ]);
-      const perms = me.managerPermissions ?? DEFAULT_MANAGER_PERMISSIONS;
-      setStaffUser(me.user);
-      setPermissions(perms);
-      setReady(true);
-      await loadAuthorizedData(me.user, perms);
-    } catch (err) {
-      const isAuthRejected =
-        err instanceof CrmApiError && (err.status === 401 || err.status === 403);
-      if (!isAuthRejected) {
-        const snap = readOfflineSnapshot();
-        if (snap) {
-          const queued = readQueuedBills();
-          setStaffUser(snap.staffUser);
-          setPermissions(snap.permissions);
-          setSettings(snap.settings);
-          setProducts(snap.products);
-          setCustomers(snap.customers);
-          setBills([...queued, ...snap.bills]);
-          setOnlineOrders(snap.onlineOrders);
-          setStockLedger(snap.stockLedger);
-          setReady(true);
+  const refreshAll = useCallback(
+    async (force = false) => {
+      const { accessToken } = getCrmTokens();
+      if (!accessToken) {
+        setStaffUser(null);
+        setReady(true);
+        return;
+      }
+
+      const applyLocalSnap = (snap: OfflineSnapshot) => {
+        const queued = readQueuedBills();
+        currentSnapshotRef.current = snap;
+        setStaffUser(snap.staffUser);
+        setPermissions(snap.permissions);
+        setSettings(snap.settings);
+        setProducts(snap.products);
+        setCustomers(snap.customers);
+        setBills([...queued, ...snap.bills]);
+        setOnlineOrders(snap.onlineOrders);
+        setStockLedger(snap.stockLedger);
+        if (snap.analytics) setAnalytics(snap.analytics);
+        if (snap.staffAccounts) setStaffAccounts(snap.staffAccounts);
+        setReady(true);
+      };
+
+      // 0ms instant boot from local PWA store (IndexedDB or localStorage)
+      let localSnap = currentSnapshotRef.current || readOfflineSnapshot();
+      if (!localSnap) {
+        localSnap = await readSnapshotFromIdb();
+      }
+      if (localSnap) {
+        applyLocalSnap(localSnap);
+      }
+
+      if (syncCheckInFlightRef.current && !force) return;
+      syncCheckInFlightRef.current = true;
+      try {
+        if (!force && localSnap?.v) {
+          const ver = await Promise.race([
+            crmFetch<{ u: boolean; v: string; stamps?: SyncStamps }>(
+              `/sync/version?v=${encodeURIComponent(localSnap.v)}`
+            ),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("Sync check timeout")), 6000)
+            ),
+          ]);
+          if (ver.u) {
+            return;
+          }
+          await loadAuthorizedData(localSnap.staffUser, localSnap.permissions, {
+            prevStamps: localSnap.stamps,
+            nextStamps: ver.stamps,
+            nextV: ver.v,
+            force: false,
+          });
           return;
         }
+
+        const [me, ver] = await Promise.all([
+          Promise.race([
+            crmFetch<{
+              user: AuthStaffUser;
+              role: StaffRole;
+              managerPermissions?: ManagerPermissions;
+            }>("/auth/me"),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("Session timeout")), 8000)
+            ),
+          ]),
+          crmFetch<{ u: boolean; v: string; stamps?: SyncStamps }>(
+            "/sync/version"
+          ).catch(() => null),
+        ]);
+
+        const perms = me.managerPermissions ?? DEFAULT_MANAGER_PERMISSIONS;
+        setStaffUser(me.user);
+        setPermissions(perms);
+        setReady(true);
+        await loadAuthorizedData(me.user, perms, {
+          nextV: ver?.v,
+          nextStamps: ver?.stamps,
+          force: true,
+        });
+      } catch (err) {
+        const isAuthRejected =
+          err instanceof CrmApiError &&
+          (err.status === 401 || err.status === 403);
+        if (!isAuthRejected && localSnap) {
+          applyLocalSnap(localSnap);
+          return;
+        }
+        clearCrmTokens();
+        clearOfflineSnapshot();
+        currentSnapshotRef.current = null;
+        setStaffUser(null);
+        setReady(true);
+      } finally {
+        syncCheckInFlightRef.current = false;
       }
-      clearCrmTokens();
-      clearOfflineSnapshot();
-      setStaffUser(null);
-      setReady(true);
-    }
-  }, [loadAuthorizedData]);
+    },
+    [loadAuthorizedData]
+  );
 
   useEffect(() => {
     void refreshAll();
@@ -779,10 +980,10 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         qty <= 0
           ? prev.filter((i) => i.variantId !== variantId)
           : prev.map((i) =>
-              i.variantId === variantId
-                ? { ...i, qty: Math.min(Math.max(1, i.maxStock), qty) }
-                : i
-            );
+            i.variantId === variantId
+              ? { ...i, qty: Math.min(Math.max(1, i.maxStock), qty) }
+              : i
+          );
       const nextSub = next.reduce(
         (s, it) => s + (it.unitPrice ?? 0) * it.qty,
         0
@@ -869,7 +1070,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             soldMlByProd.set(
               it.productId,
               (soldMlByProd.get(it.productId) ?? 0) +
-                it.qty * parseMlAmount(it.mlSize)
+              it.qty * parseMlAmount(it.mlSize)
             );
           }
         }
@@ -992,11 +1193,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       if (q.length > 0) {
         void syncOfflineBills();
       } else {
-        void syncCrmMediaCache().then(({ catalogChanged, imagesUpdated }) => {
-          if (catalogChanged || imagesUpdated) {
-            void refreshAll();
-          }
-        });
+        void refreshAll(false);
+        void syncCrmMediaCache();
       }
     };
 
@@ -1006,11 +1204,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         if (q.length > 0) {
           void syncOfflineBills();
         } else {
-          void syncCrmMediaCache().then(({ catalogChanged, imagesUpdated }) => {
-            if (catalogChanged || imagesUpdated) {
-              void refreshAll();
-            }
-          });
+          void refreshAll(false);
         }
       }
     };

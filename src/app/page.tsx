@@ -92,16 +92,52 @@ export default function CrmBillingPage() {
     null
   );
   const [quickCustSaving, setQuickCustSaving] = useState(false);
+  const [vvHeight, setVvHeight] = useState<number | null>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const custBoxRef = useRef<HTMLDivElement>(null);
   const phoneBoxRef = useRef<HTMLDivElement>(null);
+  const perfumeSearchRowRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const canDiscount = isAdmin || permissions.canApplyDiscounts;
   const canBill =
     isAdmin || permissions.canViewBills || staffUser?.role === "HELPER";
 
   useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
+    if (typeof window === "undefined" || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const updateHeight = () => {
+      setVvHeight(Math.round(vv.height));
+    };
+    updateHeight();
+    vv.addEventListener("resize", updateHeight);
+    vv.addEventListener("scroll", updateHeight);
+    return () => {
+      vv.removeEventListener("resize", updateHeight);
+      vv.removeEventListener("scroll", updateHeight);
+    };
+  }, []);
+
+  const bringFieldAboveKeyboard = (el: HTMLElement | null) => {
+    if (typeof window === "undefined" || !el) return;
+    if (window.innerWidth >= 1024) return;
+    window.setTimeout(() => {
+      const rect = el.getBoundingClientRect();
+      const targetY = Math.max(0, window.scrollY + rect.top - 64);
+      window.scrollTo({ top: targetY, behavior: "smooth" });
+    }, 90);
+  };
+
+  const dismissMobileKeyboard = () => {
+    nameInputRef.current?.blur();
+    phoneInputRef.current?.blur();
+    searchInputRef.current?.blur();
+  };
+
+  useEffect(() => {
+    const handleOutside = (e: Event) => {
       if (
         searchBoxRef.current &&
         !searchBoxRef.current.contains(e.target as Node)
@@ -117,7 +153,11 @@ export default function CrmBillingPage() {
       }
     };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
   }, []);
 
   const applyDualDiscount = (nextPctRaw: string, nextFlatRaw: string) => {
@@ -160,19 +200,37 @@ export default function CrmBillingPage() {
   const matchingByName = filterCustomers(customerName);
   const matchingByPhone = filterCustomers(customerPhone);
 
+  const dropdownMaxPx = vvHeight ? Math.max(175, Math.min(340, vvHeight - 175)) : 240;
+
   const renderCustomerDropdown = (list: typeof customers) => {
     if (list.length === 0) return null;
     return (
-      <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-[4px] border border-[#C5A059]/60 bg-white shadow-xl divide-y divide-[#E5DFD3]">
+      <div
+        style={{ maxHeight: `${dropdownMaxPx}px` }}
+        className="absolute left-0 right-0 top-full z-40 mt-1 overflow-y-auto overscroll-contain rounded-[4px] border border-[#C5A059]/60 bg-white shadow-2xl divide-y divide-[#E5DFD3]"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between bg-[#F9F6F0] px-3 py-1.5 text-[10px] font-bold uppercase text-[#666666]">
+          <span>Tap customer to fill</span>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => dismissMobileKeyboard()}
+            className="rounded border border-[#E5DFD3] bg-white px-2 py-0.5 text-[10px] font-bold text-[#121212]"
+          >
+            Hide Keyboard
+          </button>
+        </div>
         {list.map((c) => (
           <button
             key={c.id}
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               selectCustomerForBill(c);
               setActiveCustDropdown(null);
+              dismissMobileKeyboard();
             }}
-            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[#F9F6F0]"
+            className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs active:bg-[#F4EFE4] hover:bg-[#F9F6F0]"
           >
             <div className="min-w-0">
               <p className="truncate font-bold text-[#121212]">{c.name}</p>
@@ -262,7 +320,11 @@ export default function CrmBillingPage() {
     productDropdownOpen || query.trim().length > 0 || category !== "All";
 
   return (
-    <div className="space-y-4 pb-28">
+    <div
+      className={`space-y-4 ${
+        activeCustDropdown || showDropdown ? "pb-72 lg:pb-28" : "pb-28"
+      }`}
+    >
       {/* Quick Counter Bill Header - Flutter Ivory/Obsidian style */}
       <div className="amin-card flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2.5">
@@ -317,17 +379,22 @@ export default function CrmBillingPage() {
         className="amin-card relative space-y-3 p-4"
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          {/* 1. Customer Name First (with Autocomplete Dropdown) */}
+          {/* 1. Customer Name First (with Keyboard-Safe Autocomplete Dropdown) */}
           <div ref={custBoxRef} className="relative">
             <User className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
             <input
+              ref={nameInputRef}
               type="text"
               autoCapitalize="words"
               value={customerName}
-              onFocus={() => setActiveCustDropdown("NAME")}
+              onFocus={() => {
+                setActiveCustDropdown("NAME");
+                bringFieldAboveKeyboard(custBoxRef.current);
+              }}
               onChange={(e) => {
                 setCustomerName(toTitleCaseName(e.target.value));
                 setActiveCustDropdown("NAME");
+                bringFieldAboveKeyboard(custBoxRef.current);
               }}
               placeholder="Customer Name"
               className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
@@ -336,18 +403,23 @@ export default function CrmBillingPage() {
               renderCustomerDropdown(matchingByName)}
           </div>
 
-          {/* 2. Customer Phone Second (with Autocomplete Dropdown + Quick Save) */}
+          {/* 2. Customer Phone Second (with Keyboard-Safe Autocomplete Dropdown + Quick Save) */}
           <div ref={phoneBoxRef} className="relative flex gap-2">
             <div className="relative flex-1">
               <Phone className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
               <input
+                ref={phoneInputRef}
                 type="tel"
                 inputMode="numeric"
                 value={customerPhone}
-                onFocus={() => setActiveCustDropdown("PHONE")}
+                onFocus={() => {
+                  setActiveCustDropdown("PHONE");
+                  bringFieldAboveKeyboard(phoneBoxRef.current);
+                }}
                 onChange={(e) => {
                   updateCustomerPhone(e.target.value);
                   setActiveCustDropdown("PHONE");
+                  bringFieldAboveKeyboard(phoneBoxRef.current);
                 }}
                 placeholder="Customer Phone (10 digits or blank)"
                 className="w-full rounded-[4px] border border-[#E5DFD3] bg-white py-2 pl-9 pr-3 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
@@ -383,15 +455,23 @@ export default function CrmBillingPage() {
         )}
 
         {/* Perfume Search Input */}
-        <div className="relative flex items-center gap-2">
+        <div
+          ref={perfumeSearchRowRef}
+          className="relative flex items-center gap-2"
+        >
           <div className="relative flex-1">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
             <input
+              ref={searchInputRef}
               value={query}
-              onFocus={() => setProductDropdownOpen(true)}
+              onFocus={() => {
+                setProductDropdownOpen(true);
+                bringFieldAboveKeyboard(perfumeSearchRowRef.current);
+              }}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setProductDropdownOpen(true);
+                bringFieldAboveKeyboard(perfumeSearchRowRef.current);
               }}
               placeholder="Search perfume, attar, or SKU to select..."
               className="w-full rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] py-2 pl-9 pr-9 text-xs text-[#121212] outline-none focus:border-[#C5A059] focus:bg-white"
@@ -448,9 +528,40 @@ export default function CrmBillingPage() {
           ))}
         </div>
 
-        {/* Searchable Product Dropdown with Images */}
+        {/* Searchable Product Dropdown with Images (Keyboard-Safe above soft keyboard) */}
         {showDropdown && (
-          <div className="max-h-96 overflow-y-auto rounded-[4px] border border-[#C5A059]/45 bg-white shadow-xl divide-y divide-[#E5DFD3]">
+          <div
+            style={{
+              maxHeight: vvHeight
+                ? `${Math.max(190, Math.min(380, vvHeight - 175))}px`
+                : "24rem",
+            }}
+            className="overflow-y-auto overscroll-contain rounded-[4px] border border-[#C5A059]/45 bg-white shadow-xl divide-y divide-[#E5DFD3]"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between bg-[#F9F6F0] px-3 py-1.5 text-[10px] font-bold uppercase text-[#666666]">
+              <span>{filtered.length} fragrance(s)</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => dismissMobileKeyboard()}
+                  className="rounded border border-[#E5DFD3] bg-white px-2 py-0.5 text-[10px] font-bold text-[#121212]"
+                >
+                  Hide Keyboard
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setProductDropdownOpen(false);
+                    dismissMobileKeyboard();
+                  }}
+                  className="rounded border border-[#E5DFD3] bg-white px-2 py-0.5 text-[10px] font-bold text-[#B91C1C]"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
             {filtered.length === 0 ? (
               <div className="p-6 text-center text-xs text-[#666666]">
                 No matching active fragrances found. Adjust search or add stock
@@ -549,6 +660,7 @@ export default function CrmBillingPage() {
                             key={v.id}
                             type="button"
                             disabled={soldOut}
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => addItemToBill(product, v)}
                             className={`rounded-[4px] border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
                               soldOut

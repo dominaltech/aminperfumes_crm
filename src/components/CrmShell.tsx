@@ -1,9 +1,19 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Download, Plus, Settings, WifiOff } from "lucide-react";
+import {
+  BarChart3,
+  ChevronRight,
+  Download,
+  Menu,
+  Plus,
+  Settings,
+  Wifi,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { CrmLoginForm } from "@/components/CrmLoginForm";
 import {
@@ -12,7 +22,6 @@ import {
   InventoryIcon,
   LogoutIcon,
   PosIcon,
-  PrintIcon,
   ReceiptLongIcon,
   ShoppingBagIcon,
   SyncIcon,
@@ -23,6 +32,7 @@ import { useCrmState } from "@/components/providers/CrmStateProvider";
 export function CrmShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
   const {
     ready,
     loading,
@@ -61,10 +71,12 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     return <CrmLoginForm />;
   }
 
-  const canBill = isAdmin || permissions.canViewBills || staffUser.role === "HELPER";
+  const canBill =
+    isAdmin || permissions.canViewBills || staffUser.role === "HELPER";
 
   const handleNewBill = () => {
     clearBillDraft();
+    setMenuOpen(false);
     if (pathname !== "/") {
       router.push("/");
     } else {
@@ -92,23 +104,21 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
   if (isAdmin || permissions.canViewCustomers) {
     navItems.push({ label: "Customers", href: "/customers", Icon: GroupIcon });
   }
-  if (isAdmin || showAnalytics || showTotalSales) {
-    navItems.push({ label: "Dashboard", href: "/dashboard", Icon: DashboardIcon });
-  } else {
-    navItems.push({ label: "Printer", href: "/settings", Icon: PrintIcon });
-  }
 
-  // Exact Flutter Material NavigationBar up to 5 bottom destinations
+  // Keep taskbar strictly to 5 core tabs so bottom bar never overflows or splits
   const mobileBottomItems = navItems.slice(0, 5);
-  const mobileExtraItems = navItems.slice(5);
+  const canViewInsights = isAdmin || showAnalytics || showTotalSales;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F9F6F0] pb-20 text-[#121212] lg:pb-6">
-      {/* Exact Flutter Obsidian/Jet AppBar (#0A0A0B) */}
+      {/* Obsidian/Jet AppBar (#0A0A0B) */}
       <header className="no-print sticky top-0 z-30 w-full overflow-x-hidden bg-[#0A0A0B] text-white shadow-sm">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-4">
-          {/* AppBar Left: Official Emblem + AMIN CRM & Staff • Role */}
-          <Link href="/" className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:shrink-0">
+          {/* AppBar Left: Brand Emblem + Staff • Role */}
+          <Link
+            href="/"
+            className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:shrink-0"
+          >
             <AminBrandLogo
               variant="mark"
               className="h-6 w-auto shrink-0 text-[#D4AF37] sm:h-7"
@@ -127,16 +137,18 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
             </div>
           </Link>
 
-          {/* Desktop Navigation Tabs (exact Flutter tabs inline on wide viewports) */}
-          <nav className="no-scrollbar hidden min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto px-2 lg:flex 2xl:justify-center">
+          {/* Desktop Taskbar: Clean 5 core tabs */}
+          <nav className="no-scrollbar hidden min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto px-2 lg:flex">
             {navItems.map((item) => {
               const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-2.5 py-1.5 text-[11px] font-semibold tracking-wide transition-colors xl:gap-1.5 xl:px-3 ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-[11px] font-semibold tracking-wide transition-colors ${
                     active
                       ? "bg-[#D4AF37] text-[#121212]"
                       : "text-white/80 hover:bg-white/10 hover:text-white"
@@ -147,27 +159,16 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                 </Link>
               );
             })}
-            <Link
-              href="/settings"
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-[11px] font-semibold tracking-wider transition-colors ${
-                pathname.startsWith("/settings")
-                  ? "bg-[#D4AF37] text-[#121212]"
-                  : "text-white/80 hover:bg-white/10 hover:text-white"
-              }`}
-            >
-              <Settings className="h-3.5 w-3.5" />
-              <span>Settings</span>
-            </Link>
           </nav>
 
-          {/* AppBar Right Actions: New Bill, Install App, Offline Toggle, Sync, Settings (mobile), Logout */}
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          {/* AppBar Right: New Bill, Install App, Sync, and Menu button */}
+          <div className="flex shrink-0 items-center gap-1.5">
             {canBill && (
               <button
                 type="button"
                 onClick={handleNewBill}
                 aria-label="New Bill"
-                className="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[#D4AF37] px-2 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#121212] hover:opacity-90 sm:px-2.5"
+                className="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[#D4AF37] px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#121212] hover:opacity-90"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">New Bill</span>
@@ -183,88 +184,231 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                 className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-white/25 bg-white/5 p-1.5 text-[10px] font-semibold uppercase tracking-wider text-white hover:bg-white/15 sm:px-2"
               >
                 <Download className="h-3.5 w-3.5 text-[#D4AF37]" />
-                <span className="hidden 2xl:inline">Install App</span>
+                <span className="hidden xl:inline">Install App</span>
               </button>
             )}
 
             <button
               type="button"
-              onClick={() => setOfflineQueueMode(!offlineQueueMode)}
-              title="Toggle Offline Queue Mode"
-              className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border p-1.5 text-[10px] font-bold uppercase sm:px-2 ${
-                offlineQueueMode
-                  ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                  : "border-white/20 bg-white/5 text-white/85 hover:bg-white/15"
-              }`}
-            >
-              <WifiOff className="h-3.5 w-3.5" />
-              <span className="hidden 2xl:inline">
-                {offlineQueueMode ? "Offline" : "Live"}
-              </span>
-              {pendingOfflineCount > 0 ? ` (${pendingOfflineCount})` : ""}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void refreshAll()}
+              onClick={() => void refreshAll(true)}
               aria-label="Sync Data"
               title="Sync Live Data"
-              className="shrink-0 rounded-[4px] p-1 text-white/90 hover:bg-white/10 hover:text-[#D4AF37] sm:p-1.5"
+              className="relative shrink-0 rounded-[4px] p-1.5 text-white/90 hover:bg-white/10 hover:text-[#D4AF37]"
             >
-              <SyncIcon className={`h-4.5 w-4.5 sm:h-5 sm:w-5 ${loading ? "animate-spin text-[#D4AF37]" : ""}`} />
+              <SyncIcon
+                className={`h-4.5 w-4.5 sm:h-5 sm:w-5 ${
+                  loading ? "animate-spin text-[#D4AF37]" : ""
+                }`}
+              />
+              {pendingOfflineCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-[#121212]">
+                  {pendingOfflineCount}
+                </span>
+              )}
             </button>
-
-            <Link
-              href="/settings"
-              aria-label="Settings"
-              title="Settings"
-              className="shrink-0 rounded-[4px] p-1 text-white/90 hover:bg-white/10 hover:text-[#D4AF37] sm:p-1.5 lg:hidden"
-            >
-              <Settings className="h-4 w-4" />
-            </Link>
 
             <button
               type="button"
-              onClick={() => {
-                logoutStaff();
-                router.push("/login");
-              }}
-              aria-label="Sign Out"
-              title="Sign Out"
-              className="shrink-0 rounded-[4px] p-1 text-white/90 hover:bg-white/10 hover:text-red-400 sm:p-1.5"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open CRM Menu"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border border-white/25 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-white hover:border-[#D4AF37] hover:text-[#D4AF37]"
             >
-              <LogoutIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+              <Menu className="h-4 w-4 text-[#D4AF37]" />
+              <span className="hidden sm:inline">Menu</span>
             </button>
           </div>
         </div>
+      </header>
 
-        {/* Mobile secondary row for extra tabs (e.g. Dashboard if >5 tabs) */}
-        {mobileExtraItems.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto border-t border-white/10 bg-[#121212] px-3 py-1.5 lg:hidden">
-            {mobileExtraItems.map((item) => {
-              const active = pathname.startsWith(item.href);
-              return (
+      {/* Slide-Out CRM Menu Drawer (Analytics, Dashboard, Settings, Offline Queue, Sign Out) */}
+      {menuOpen && (
+        <div className="no-print fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-black/55 backdrop-blur-[1px]"
+            onClick={() => setMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-[86vw] max-w-xs flex-col bg-[#F9F6F0] text-[#121212] shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0A0A0B] px-4 py-4 text-white">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#D4AF37]">
+                  AMIN CRM Menu
+                </p>
+                <p className="truncate font-serif text-base font-bold text-white">
+                  {staffUser.name}
+                </p>
+                <p className="text-[10px] uppercase tracking-wider text-white/70">
+                  {staffUser.role} Account
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close Menu"
+                className="rounded-[4px] p-1.5 text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-3.5 text-xs">
+              {canViewInsights && (
+                <div className="space-y-1.5">
+                  <p className="px-1 text-[10px] font-bold uppercase tracking-widest text-[#666666]">
+                    Insights &amp; Analytics
+                  </p>
+                  <Link
+                    href="/analytics"
+                    onClick={() => setMenuOpen(false)}
+                    className={`flex items-center justify-between rounded-[4px] border p-3 transition-colors ${
+                      pathname.startsWith("/analytics")
+                        ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                        : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 font-bold">
+                      <BarChart3 className="h-4 w-4 text-[#D4AF37]" />
+                      10-Point Analytics
+                    </span>
+                    <ChevronRight className="h-4 w-4 opacity-60" />
+                  </Link>
+                  <Link
+                    href="/dashboard"
+                    onClick={() => setMenuOpen(false)}
+                    className={`flex items-center justify-between rounded-[4px] border p-3 transition-colors ${
+                      pathname.startsWith("/dashboard")
+                        ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                        : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 font-bold">
+                      <DashboardIcon className="h-4 w-4" />
+                      Dashboard Overview
+                    </span>
+                    <ChevronRight className="h-4 w-4 opacity-60" />
+                  </Link>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <p className="px-1 text-[10px] font-bold uppercase tracking-widest text-[#666666]">
+                  CRM Sections
+                </p>
+                {navItems.map((item) => {
+                  const active =
+                    item.href === "/"
+                      ? pathname === "/"
+                      : pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMenuOpen(false)}
+                      className={`flex items-center justify-between rounded-[4px] border p-2.5 font-semibold transition-colors ${
+                        active
+                          ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                          : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <item.Icon className="h-4 w-4" filled={active} />
+                        {item.label}
+                      </span>
+                      <ChevronRight className="h-4 w-4 opacity-50" />
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="px-1 text-[10px] font-bold uppercase tracking-widest text-[#666666]">
+                  Preferences &amp; System
+                </p>
                 <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider ${
-                    active ? "bg-[#D4AF37] text-[#121212]" : "bg-white/10 text-white/85"
+                  href="/settings"
+                  onClick={() => setMenuOpen(false)}
+                  className={`flex items-center justify-between rounded-[4px] border p-3 font-bold transition-colors ${
+                    pathname.startsWith("/settings")
+                      ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
+                      : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
                   }`}
                 >
-                  <item.Icon className="h-3.5 w-3.5" filled={active} />
-                  {item.label}
+                  <span className="flex items-center gap-2.5">
+                    <Settings className="h-4 w-4 text-[#9C7A38]" />
+                    Settings &amp; Printer
+                  </span>
+                  <ChevronRight className="h-4 w-4 opacity-60" />
                 </Link>
-              );
-            })}
-          </div>
-        )}
-      </header>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOfflineQueueMode(!offlineQueueMode);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-[4px] border p-3 font-bold transition-colors ${
+                    offlineQueueMode
+                      ? "border-amber-500 bg-amber-50 text-amber-900"
+                      : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    {offlineQueueMode ? (
+                      <WifiOff className="h-4 w-4 text-amber-700" />
+                    ) : (
+                      <Wifi className="h-4 w-4 text-[#157A4F]" />
+                    )}
+                    {offlineQueueMode
+                      ? "Offline Queue Mode (On)"
+                      : "Live Cloud Sync (Active)"}
+                  </span>
+                  {pendingOfflineCount > 0 && (
+                    <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] text-white">
+                      {pendingOfflineCount}
+                    </span>
+                  )}
+                </button>
+
+                {!isStandalone && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void triggerNativeInstall();
+                    }}
+                    className="flex w-full items-center justify-between rounded-[4px] border border-[#E5DFD3] bg-white p-3 font-bold text-[#121212] hover:border-[#C5A059]"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Download className="h-4 w-4 text-[#9C7A38]" />
+                      Install CRM App (PWA)
+                    </span>
+                    <ChevronRight className="h-4 w-4 opacity-60" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="border-t border-[#E5DFD3] bg-white p-3.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  logoutStaff();
+                  router.push("/login");
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#B91C1C]/35 bg-[#B91C1C]/10 py-2.5 text-xs font-bold uppercase tracking-wider text-[#B91C1C] hover:bg-[#B91C1C] hover:text-white"
+              >
+                <LogoutIcon className="h-4 w-4" />
+                Sign Out
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <main className="mx-auto w-full max-w-6xl flex-1 p-3.5 sm:p-5">
         {children}
       </main>
 
-      {/* Exact Flutter Material 3 Bottom NavigationBar */}
+      {/* Clean 5-Item Mobile Bottom NavigationBar */}
       <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex h-16 items-center justify-around border-t border-[#E5DFD3] bg-white lg:hidden">
         {mobileBottomItems.map((item) => {
           const active =
