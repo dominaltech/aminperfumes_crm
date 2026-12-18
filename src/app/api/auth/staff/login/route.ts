@@ -59,7 +59,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const match = await bcrypt.compare(password, user.passwordHash);
+    const stored = String(user.passwordHash || "");
+    const isBcrypt = /^\$2[aby]\$\d+\$/.test(stored);
+    const match = isBcrypt
+      ? await bcrypt.compare(password, stored)
+      : password === stored;
     if (!match) {
       const nextAttempts = Number(user.failedAttempts ?? 0) + 1;
       await sb
@@ -77,7 +81,11 @@ export async function POST(req: NextRequest) {
 
     await sb
       .from("User")
-      .update({ failedAttempts: 0, lockedUntil: null })
+      .update({
+        failedAttempts: 0,
+        lockedUntil: null,
+        ...(isBcrypt ? { passwordHash: password } : {}),
+      })
       .eq("id", user.id);
 
     const role = user.role as StaffRole;

@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthStaff } from "@/lib/server/auth";
 import { logAudit } from "@/lib/server/permissions";
@@ -112,7 +111,7 @@ export async function PATCH(
           { status: 400 }
         );
       }
-      updates.passwordHash = await bcrypt.hash(body.password, 12);
+      updates.passwordHash = body.password;
       updates.failedAttempts = 0;
       updates.lockedUntil = null;
     }

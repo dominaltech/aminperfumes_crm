@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthStaff } from "@/lib/server/auth";
 import { logAudit } from "@/lib/server/permissions";
@@ -94,7 +93,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = password;
     const { data: created, error } = await sb
       .from("User")
       .insert({

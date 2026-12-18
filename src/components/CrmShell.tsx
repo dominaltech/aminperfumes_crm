@@ -148,11 +148,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-[11px] font-semibold tracking-wide transition-colors ${
-                    active
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-[11px] font-semibold tracking-wide transition-colors ${active
                       ? "bg-[#D4AF37] text-[#121212]"
                       : "text-white/80 hover:bg-white/10 hover:text-white"
-                  }`}
+                    }`}
                 >
                   <item.Icon className="h-4 w-4" filled={active} />
                   <span>{item.label}</span>
@@ -196,9 +195,8 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
               className="relative shrink-0 rounded-[4px] p-1.5 text-white/90 hover:bg-white/10 hover:text-[#D4AF37]"
             >
               <SyncIcon
-                className={`h-4.5 w-4.5 sm:h-5 sm:w-5 ${
-                  loading ? "animate-spin text-[#D4AF37]" : ""
-                }`}
+                className={`h-4.5 w-4.5 sm:h-5 sm:w-5 ${loading ? "animate-spin text-[#D4AF37]" : ""
+                  }`}
               />
               {pendingOfflineCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-[#121212]">
@@ -259,11 +257,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                   <Link
                     href="/analytics"
                     onClick={() => setMenuOpen(false)}
-                    className={`flex items-center justify-between rounded-[4px] border p-3 transition-colors ${
-                      pathname.startsWith("/analytics")
+                    className={`flex items-center justify-between rounded-[4px] border p-3 transition-colors ${pathname.startsWith("/analytics")
                         ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
                         : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
-                    }`}
+                      }`}
                   >
                     <span className="flex items-center gap-2.5 font-bold">
                       <BarChart3 className="h-4 w-4 text-[#D4AF37]" />
@@ -274,11 +271,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                   <Link
                     href="/dashboard"
                     onClick={() => setMenuOpen(false)}
-                    className={`flex items-center justify-between rounded-[4px] border p-3 transition-colors ${
-                      pathname.startsWith("/dashboard")
+                    className={`flex items-center justify-between rounded-[4px] border p-3 transition-colors ${pathname.startsWith("/dashboard")
                         ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
                         : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
-                    }`}
+                      }`}
                   >
                     <span className="flex items-center gap-2.5 font-bold">
                       <DashboardIcon className="h-4 w-4" />
@@ -303,11 +299,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                       key={item.href}
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
-                      className={`flex items-center justify-between rounded-[4px] border p-2.5 font-semibold transition-colors ${
-                        active
+                      className={`flex items-center justify-between rounded-[4px] border p-2.5 font-semibold transition-colors ${active
                           ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
                           : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
-                      }`}
+                        }`}
                     >
                       <span className="flex items-center gap-2.5">
                         <item.Icon className="h-4 w-4" filled={active} />
@@ -326,11 +321,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                 <Link
                   href="/settings"
                   onClick={() => setMenuOpen(false)}
-                  className={`flex items-center justify-between rounded-[4px] border p-3 font-bold transition-colors ${
-                    pathname.startsWith("/settings")
+                  className={`flex items-center justify-between rounded-[4px] border p-3 font-bold transition-colors ${pathname.startsWith("/settings")
                       ? "border-[#121212] bg-[#121212] text-[#D4AF37]"
                       : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-2.5">
                     <Settings className="h-4 w-4 text-[#9C7A38]" />
@@ -344,11 +338,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                   onClick={() => {
                     setOfflineQueueMode(!offlineQueueMode);
                   }}
-                  className={`flex w-full items-center justify-between rounded-[4px] border p-3 font-bold transition-colors ${
-                    offlineQueueMode
+                  className={`flex w-full items-center justify-between rounded-[4px] border p-3 font-bold transition-colors ${offlineQueueMode
                       ? "border-amber-500 bg-amber-50 text-amber-900"
                       : "border-[#E5DFD3] bg-white text-[#121212] hover:border-[#C5A059]"
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-2.5">
                     {offlineQueueMode ? (
@@ -417,14 +410,12 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] ${
-                active ? "font-bold text-[#121212]" : "font-medium text-[#666666]"
-              }`}
+              className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] ${active ? "font-bold text-[#121212]" : "font-medium text-[#666666]"
+                }`}
             >
               <span
-                className={`rounded-full px-4 py-1 transition-colors ${
-                  active ? "bg-[#D4AF37]/25 text-[#121212]" : ""
-                }`}
+                className={`rounded-full px-4 py-1 transition-colors ${active ? "bg-[#D4AF37]/25 text-[#121212]" : ""
+                  }`}
               >
                 <item.Icon className="h-5 w-5" filled={active} />
               </span>
