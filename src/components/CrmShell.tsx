@@ -222,7 +222,7 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
 
       {/* Slide-Out CRM Menu Drawer (Analytics, Dashboard, Settings, Offline Queue, Sign Out) */}
       {menuOpen && (
-        <div className="no-print fixed inset-0 z-50 flex justify-end">
+        <div className="no-print fixed inset-0 z-[70] flex h-[100dvh] w-full justify-end">
           <div
             className="fixed inset-0 bg-black/55 backdrop-blur-[1px]"
             onClick={() => setMenuOpen(false)}
