@@ -1,5 +1,5 @@
 -- ============================================================
--- AMIN PERFUMES — SUPABASE MIGRATION 015 (PER-PRODUCT + OVERALL BILL DISCOUNTS)
+-- AMIN PERFUMES — SUPABASE MIGRATION 016 (PER-PRODUCT + OVERALL BILL DISCOUNTS)
 -- Run ONLY this file in Supabase Dashboard -> SQL Editor -> New Query
 -- Adds per-item discount tracking on BillItem and overall discount breakdown on Bill,
 -- while preserving ML_POOL / BOTTLES / ITEMS stock deductions and AP0001 numbering.
