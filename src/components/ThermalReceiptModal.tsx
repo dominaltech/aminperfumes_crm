@@ -5,7 +5,7 @@ import { Copy, Globe, Printer, Smartphone, X } from "lucide-react";
 import { AminBrandLogo } from "@/components/AminBrandLogo";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { buildPlainReceiptText, formatReceiptPhone } from "@/lib/escpos";
-import { formatDateIST, formatINR } from "@/lib/format";
+import { computeItemDiscountAmount, formatDateIST, formatINR } from "@/lib/format";
 import {
   appendPrinterLog,
   dispatchDirectPrintWithLogs,
@@ -154,25 +154,39 @@ export function ThermalReceiptModal({
             </div>
 
             <div className="space-y-1 border-b border-dashed border-neutral-400 pb-1.5 text-[9.5px]">
-              {bill.items.map((item) => (
-                <div key={item.variantId}>
-                  <div className="flex items-start justify-between gap-2 font-semibold">
-                    <span className="min-w-0 flex-1 break-words">
-                      {item.productName} ({item.mlSize})
-                    </span>
-                    <span className="shrink-0 text-right">
+              {bill.items.map((item) => {
+                const itemDisc = computeItemDiscountAmount(item);
+                return (
+                  <div key={item.variantId}>
+                    <div className="flex items-start justify-between gap-2 font-semibold">
+                      <span className="min-w-0 flex-1 break-words">
+                        {item.productName} ({item.mlSize})
+                      </span>
+                      <span className="shrink-0 text-right">
+                        {showPrices
+                          ? formatINR((item.unitPrice ?? 0) * item.qty)
+                          : "Hidden"}
+                      </span>
+                    </div>
+                    <p className="text-neutral-600">
                       {showPrices
-                        ? formatINR((item.unitPrice ?? 0) * item.qty)
-                        : "Hidden"}
-                    </span>
+                        ? `${item.qty} x ${formatINR(item.unitPrice)}`
+                        : `Qty: ${item.qty}`}
+                    </p>
+                    {showPrices && itemDisc > 0 && (
+                      <div className="flex justify-between gap-2 text-neutral-700">
+                        <span>
+                          Item Disc
+                          {(item.discountPercent ?? 0) > 0
+                            ? ` (${item.discountPercent}%)`
+                            : ""}
+                        </span>
+                        <span>-{formatINR(itemDisc)}</span>
+                      </div>
+                    )}
                   </div>
-                  <p className="text-neutral-600">
-                    {showPrices
-                      ? `${item.qty} x ${formatINR(item.unitPrice)}`
-                      : `Qty: ${item.qty}`}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="mt-1.5 space-y-1 text-[10px]">
@@ -182,12 +196,37 @@ export function ThermalReceiptModal({
                     <span>Subtotal</span>
                     <span>{formatINR(bill.subtotal)}</span>
                   </div>
-                  {(bill.discount ?? 0) > 0 && (
-                    <div className="flex justify-between gap-2">
-                      <span>Discount</span>
-                      <span>-{formatINR(bill.discount)}</span>
-                    </div>
-                  )}
+                  {(() => {
+                    const itemDiscTotal = bill.items.reduce(
+                      (s, it) => s + computeItemDiscountAmount(it),
+                      0
+                    );
+                    const totalDisc = bill.discount ?? 0;
+                    const overallDisc =
+                      bill.overallDiscount != null
+                        ? bill.overallDiscount
+                        : Math.max(0, totalDisc - itemDiscTotal);
+                    return (
+                      <>
+                        {itemDiscTotal > 0 && (
+                          <div className="flex justify-between gap-2">
+                            <span>Item Discounts</span>
+                            <span>-{formatINR(itemDiscTotal)}</span>
+                          </div>
+                        )}
+                        {overallDisc > 0 && (
+                          <div className="flex justify-between gap-2">
+                            <span>
+                              {itemDiscTotal > 0
+                                ? "Overall Discount"
+                                : "Discount"}
+                            </span>
+                            <span>-{formatINR(overallDisc)}</span>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                   <div className="flex justify-between gap-2 border-t border-dashed border-neutral-400 pt-1 text-[11px] font-bold">
                     <span>TOTAL ({bill.paymentMode})</span>
                     <span>{formatINR(bill.total)}</span>

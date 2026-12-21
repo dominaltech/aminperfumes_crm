@@ -1,4 +1,4 @@
-import { formatDateIST } from "./format";
+import { computeItemDiscountAmount, formatDateIST } from "./format";
 import { OfflineBillRecord, ShopSettings } from "./types";
 
 function toAscii(str: string): string {
@@ -180,6 +180,20 @@ export function buildReceiptEscPosBase64(
       )) {
         pushText(b, row);
       }
+      const itemDisc = computeItemDiscountAmount(item);
+      if (itemDisc > 0) {
+        const discLabel =
+          (item.discountPercent ?? 0) > 0
+            ? `  Item Disc (${item.discountPercent}%)`
+            : "  Item Disc";
+        for (const row of formatThermalTwoCol(
+          discLabel,
+          `-${formatThermalINR(itemDisc)}`,
+          cols
+        )) {
+          pushText(b, row);
+        }
+      }
     } else {
       pushText(b, `  Qty: ${item.qty}`);
     }
@@ -195,10 +209,28 @@ export function buildReceiptEscPosBase64(
     )) {
       pushText(b, row);
     }
-    if ((bill.discount ?? 0) > 0) {
+    const itemDiscTotal = bill.items.reduce(
+      (s, it) => s + computeItemDiscountAmount(it),
+      0
+    );
+    const totalDisc = bill.discount ?? 0;
+    const overallDisc =
+      bill.overallDiscount != null
+        ? bill.overallDiscount
+        : Math.max(0, totalDisc - itemDiscTotal);
+    if (itemDiscTotal > 0) {
       for (const row of formatThermalTwoCol(
-        "Discount",
-        `-${formatThermalINR(bill.discount)}`,
+        "Item Discounts",
+        `-${formatThermalINR(itemDiscTotal)}`,
+        cols
+      )) {
+        pushText(b, row);
+      }
+    }
+    if (overallDisc > 0) {
+      for (const row of formatThermalTwoCol(
+        itemDiscTotal > 0 ? "Overall Discount" : "Discount",
+        `-${formatThermalINR(overallDisc)}`,
         cols
       )) {
         pushText(b, row);
@@ -328,6 +360,16 @@ export function buildPlainReceiptText(
           cols
         )
       );
+      const itemDisc = computeItemDiscountAmount(item);
+      if (itemDisc > 0) {
+        const discLabel =
+          (item.discountPercent ?? 0) > 0
+            ? `  Item Disc (${item.discountPercent}%)`
+            : "  Item Disc";
+        lines.push(
+          ...formatThermalTwoCol(discLabel, `-${formatThermalINR(itemDisc)}`, cols)
+        );
+      }
     } else {
       lines.push(`  Qty: ${item.qty}`);
     }
@@ -335,8 +377,32 @@ export function buildPlainReceiptText(
   lines.push(divider);
   if (showPrices) {
     lines.push(...formatThermalTwoCol("Subtotal", formatThermalINR(bill.subtotal), cols));
-    if ((bill.discount ?? 0) > 0) {
-      lines.push(...formatThermalTwoCol("Discount", `-${formatThermalINR(bill.discount)}`, cols));
+    const itemDiscTotal = bill.items.reduce(
+      (s, it) => s + computeItemDiscountAmount(it),
+      0
+    );
+    const totalDisc = bill.discount ?? 0;
+    const overallDisc =
+      bill.overallDiscount != null
+        ? bill.overallDiscount
+        : Math.max(0, totalDisc - itemDiscTotal);
+    if (itemDiscTotal > 0) {
+      lines.push(
+        ...formatThermalTwoCol(
+          "Item Discounts",
+          `-${formatThermalINR(itemDiscTotal)}`,
+          cols
+        )
+      );
+    }
+    if (overallDisc > 0) {
+      lines.push(
+        ...formatThermalTwoCol(
+          itemDiscTotal > 0 ? "Overall Discount" : "Discount",
+          `-${formatThermalINR(overallDisc)}`,
+          cols
+        )
+      );
     }
     lines.push(
       ...formatThermalTwoCol(`TOTAL (${bill.paymentMode})`, formatThermalINR(bill.total), cols)

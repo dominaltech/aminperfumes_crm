@@ -96,6 +96,9 @@ export interface BillCartItem {
   unitPrice: number | null;
   qty: number;
   maxStock: number;
+  discountPercent?: number;
+  discountFlat?: number;
+  discountAmount?: number;
 }
 
 export interface OfflineBillRecord {
@@ -107,6 +110,9 @@ export interface OfflineBillRecord {
   items: BillCartItem[];
   subtotal: number | null;
   discount: number | null;
+  overallDiscount?: number | null;
+  overallDiscountPercent?: number | null;
+  overallDiscountFlat?: number | null;
   total: number | null;
   paymentMode: OfflinePaymentMode;
   cashAmount?: number | null;

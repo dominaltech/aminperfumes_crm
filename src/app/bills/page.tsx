@@ -14,7 +14,7 @@ import {
 import { PrintIcon, ReceiptLongIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { ThermalReceiptModal } from "@/components/ThermalReceiptModal";
-import { formatDateIST, formatINR } from "@/lib/format";
+import { computeItemDiscountAmount, formatDateIST, formatINR } from "@/lib/format";
 import { dispatchDirectPrintWithLogs } from "@/lib/printer-diagnostics";
 import { OfflineBillRecord } from "@/lib/types";
 
@@ -470,30 +470,55 @@ export default function CrmBillsPage() {
                 Items Purchased ({detailBill.items.reduce((s, i) => s + i.qty, 0)})
               </div>
               <div className="divide-y divide-[#E5DFD3]">
-                {detailBill.items.map((item, idx) => (
-                  <div
-                    key={`${item.variantId}-${idx}`}
-                    className="flex items-center justify-between gap-3 px-3 py-2.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-serif text-sm font-bold text-[#121212]">
-                        {item.productName}
-                      </p>
-                      <p className="text-[11px] text-[#666666]">
-                        {item.mlSize} &middot; SKU {item.sku} &middot; Qty{" "}
-                        <strong className="text-[#121212]">×{item.qty}</strong>
-                        {showPrices && item.unitPrice != null
-                          ? ` (${formatINR(item.unitPrice)} each)`
-                          : ""}
-                      </p>
+                {detailBill.items.map((item, idx) => {
+                  const gross = (item.unitPrice ?? 0) * item.qty;
+                  const itemDisc = computeItemDiscountAmount(item);
+                  const net = Math.max(0, gross - itemDisc);
+                  return (
+                    <div
+                      key={`${item.variantId}-${idx}`}
+                      className="flex items-center justify-between gap-3 px-3 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-serif text-sm font-bold text-[#121212]">
+                          {item.productName}
+                        </p>
+                        <p className="text-[11px] text-[#666666]">
+                          {item.mlSize} &middot; SKU {item.sku} &middot; Qty{" "}
+                          <strong className="text-[#121212]">×{item.qty}</strong>
+                          {showPrices && item.unitPrice != null
+                            ? ` (${formatINR(item.unitPrice)} each)`
+                            : ""}
+                        </p>
+                        {showPrices && itemDisc > 0 && (
+                          <p className="mt-0.5 text-[10.5px] font-semibold text-[#157A4F]">
+                            Item Discount
+                            {(item.discountPercent ?? 0) > 0
+                              ? ` (${item.discountPercent}%)`
+                              : ""}
+                            : -{formatINR(itemDisc)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {showPrices && item.unitPrice != null ? (
+                          <>
+                            <span className="font-bold text-[#121212]">
+                              {formatINR(net)}
+                            </span>
+                            {itemDisc > 0 && (
+                              <p className="text-[10px] text-[#666666] line-through">
+                                {formatINR(gross)}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <span className="font-bold text-[#121212]">Hidden</span>
+                        )}
+                      </div>
                     </div>
-                    <span className="shrink-0 font-bold text-[#121212]">
-                      {showPrices && item.unitPrice != null
-                        ? formatINR(item.unitPrice * item.qty)
-                        : "Hidden"}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -505,14 +530,42 @@ export default function CrmBillsPage() {
                   {showPrices ? formatINR(detailBill.subtotal) : "Hidden"}
                 </span>
               </div>
-              {showPrices && (detailBill.discount ?? 0) > 0 && (
-                <div className="flex justify-between text-[#157A4F]">
-                  <span>Discount</span>
-                  <span className="font-semibold">
-                    -{formatINR(detailBill.discount)}
-                  </span>
-                </div>
-              )}
+              {showPrices &&
+                (() => {
+                  const itemDiscTotal = detailBill.items.reduce(
+                    (s, it) => s + computeItemDiscountAmount(it),
+                    0
+                  );
+                  const totalDisc = detailBill.discount ?? 0;
+                  const overallDisc =
+                    detailBill.overallDiscount != null
+                      ? detailBill.overallDiscount
+                      : Math.max(0, totalDisc - itemDiscTotal);
+                  return (
+                    <>
+                      {itemDiscTotal > 0 && (
+                        <div className="flex justify-between text-[#157A4F]">
+                          <span>Item Discounts</span>
+                          <span className="font-semibold">
+                            -{formatINR(itemDiscTotal)}
+                          </span>
+                        </div>
+                      )}
+                      {overallDisc > 0 && (
+                        <div className="flex justify-between text-[#157A4F]">
+                          <span>
+                            {itemDiscTotal > 0
+                              ? "Overall Discount"
+                              : "Discount"}
+                          </span>
+                          <span className="font-semibold">
+                            -{formatINR(overallDisc)}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               {showPrices && detailBill.paymentMode === "SPLIT" && (
                 <div className="flex justify-between text-[11px] text-[#666666]">
                   <span>Split Payment</span>

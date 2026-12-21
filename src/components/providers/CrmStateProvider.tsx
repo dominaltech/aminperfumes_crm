@@ -16,7 +16,12 @@ import {
   getCrmTokens,
   saveCrmTokens,
 } from "@/lib/api";
-import { parseMlAmount, toTitleCaseName } from "@/lib/format";
+import {
+  computeBillDiscountSummary,
+  computeItemDiscountAmount,
+  parseMlAmount,
+  toTitleCaseName,
+} from "@/lib/format";
 import { compressImageToWebP } from "@/lib/image-compress";
 import { syncCrmMediaCache } from "@/lib/media-cache";
 import {
@@ -123,9 +128,19 @@ interface CrmStateContextValue {
   setBillNote: (note: string) => void;
   cart: BillCartItem[];
   cartSubtotal: number;
+  itemDiscountTotal: number;
+  overallDiscount: number;
+  overallDiscountPercent: number;
+  overallDiscountFlat: number;
   cartTotal: number;
   discount: number;
   setDiscount: (d: number) => void;
+  setOverallDiscount: (percent: number, flat: number) => void;
+  updateCartItemDiscount: (
+    variantId: string,
+    discountPercent: number,
+    discountFlat: number
+  ) => void;
   paymentMode: OfflinePaymentMode;
   setPaymentMode: (m: OfflinePaymentMode) => void;
   splitCash: number;
@@ -315,7 +330,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     null
   );
   const [cart, setCart] = useState<BillCartItem[]>([]);
-  const [discount, setDiscountState] = useState(0);
+  const [overallDiscountPercent, setOverallDiscountPercentState] = useState(0);
+  const [overallDiscountFlat, setOverallDiscountFlatState] = useState(0);
   const [paymentMode, setPaymentModeState] =
     useState<OfflinePaymentMode>("UPI");
   const [splitCash, setSplitCashState] = useState(0);
@@ -819,11 +835,20 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast("Signed out.");
   };
 
-  const cartSubtotal = useMemo(
-    () => cart.reduce((s, item) => s + (item.unitPrice ?? 0) * item.qty, 0),
-    [cart]
+  const cartSummary = useMemo(
+    () =>
+      computeBillDiscountSummary(
+        cart,
+        overallDiscountPercent,
+        overallDiscountFlat
+      ),
+    [cart, overallDiscountPercent, overallDiscountFlat]
   );
-  const cartTotal = Math.max(0, cartSubtotal - discount);
+  const cartSubtotal = cartSummary.subtotal;
+  const itemDiscountTotal = cartSummary.itemDiscountTotal;
+  const overallDiscount = cartSummary.overallDiscount;
+  const discount = cartSummary.totalDiscount;
+  const cartTotal = cartSummary.grandTotal;
   const pendingOfflineCount = bills.filter(
     (b) => b.syncStatus === "PENDING"
   ).length;
@@ -890,15 +915,23 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
               unitPrice: variant.price,
               qty: 1,
               maxStock: variant.stock,
+              discountPercent: 0,
+              discountFlat: 0,
+              discountAmount: 0,
             },
           ];
         }
-        const nextSub = next.reduce(
-          (s, it) => s + (it.unitPrice ?? 0) * it.qty,
-          0
-        );
-        recalcSplit(Math.max(0, nextSub - discount));
-        return next;
+        const normalized = next.map((it) => ({
+          ...it,
+          discountAmount: computeItemDiscountAmount(it),
+        }));
+        const nextTotal = computeBillDiscountSummary(
+          normalized,
+          overallDiscountPercent,
+          overallDiscountFlat
+        ).grandTotal;
+        recalcSplit(nextTotal);
+        return normalized;
       }
 
       const usedMl = prev
@@ -936,15 +969,23 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             maxStock: hasPool
               ? Math.max(1, Math.floor(product.stockMl / needMl))
               : variant.stock,
+            discountPercent: 0,
+            discountFlat: 0,
+            discountAmount: 0,
           },
         ];
       }
-      const nextSub = next.reduce(
-        (s, it) => s + (it.unitPrice ?? 0) * it.qty,
-        0
-      );
-      recalcSplit(Math.max(0, nextSub - discount));
-      return next;
+      const normalized = next.map((it) => ({
+        ...it,
+        discountAmount: computeItemDiscountAmount(it),
+      }));
+      const nextTotal = computeBillDiscountSummary(
+        normalized,
+        overallDiscountPercent,
+        overallDiscountFlat
+      ).grandTotal;
+      recalcSplit(nextTotal);
+      return normalized;
     });
   };
 
@@ -976,29 +1017,69 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           }
         }
       }
-      const next =
+      const next = (
         qty <= 0
           ? prev.filter((i) => i.variantId !== variantId)
           : prev.map((i) =>
-            i.variantId === variantId
-              ? { ...i, qty: Math.min(Math.max(1, i.maxStock), qty) }
-              : i
-          );
-      const nextSub = next.reduce(
-        (s, it) => s + (it.unitPrice ?? 0) * it.qty,
-        0
-      );
-      recalcSplit(Math.max(0, nextSub - discount));
+              i.variantId === variantId
+                ? { ...i, qty: Math.min(Math.max(1, i.maxStock), qty) }
+                : i
+            )
+      ).map((i) => ({
+        ...i,
+        discountAmount: computeItemDiscountAmount(i),
+      }));
+      const nextTotal = computeBillDiscountSummary(
+        next,
+        overallDiscountPercent,
+        overallDiscountFlat
+      ).grandTotal;
+      recalcSplit(nextTotal);
       return next;
     });
   };
 
-  const setDiscount = (d: number) => {
+  const updateCartItemDiscount = (
+    variantId: string,
+    discountPercent: number,
+    discountFlat: number
+  ) => {
     const canDiscount = isAdmin || permissions.canApplyDiscounts;
     if (!canDiscount) return;
-    const clamped = Math.max(0, Math.min(cartSubtotal, d));
-    setDiscountState(clamped);
-    recalcSplit(Math.max(0, cartSubtotal - clamped));
+    const pct = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+    const flat = Math.max(0, Number(discountFlat) || 0);
+    setCart((prev) => {
+      const next = prev.map((item) => {
+        if (item.variantId !== variantId) return item;
+        const draft = { ...item, discountPercent: pct, discountFlat: flat };
+        return {
+          ...draft,
+          discountAmount: computeItemDiscountAmount(draft),
+        };
+      });
+      const nextTotal = computeBillDiscountSummary(
+        next,
+        overallDiscountPercent,
+        overallDiscountFlat
+      ).grandTotal;
+      recalcSplit(nextTotal);
+      return next;
+    });
+  };
+
+  const setOverallDiscount = (percent: number, flat: number) => {
+    const canDiscount = isAdmin || permissions.canApplyDiscounts;
+    if (!canDiscount) return;
+    const pct = Math.min(100, Math.max(0, Number(percent) || 0));
+    const flatClamped = Math.max(0, Number(flat) || 0);
+    setOverallDiscountPercentState(pct);
+    setOverallDiscountFlatState(flatClamped);
+    const nextTotal = computeBillDiscountSummary(cart, pct, flatClamped).grandTotal;
+    recalcSplit(nextTotal);
+  };
+
+  const setDiscount = (d: number) => {
+    setOverallDiscount(0, Math.max(0, d));
   };
 
   const setPaymentMode = (m: OfflinePaymentMode) => {
@@ -1020,7 +1101,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
 
   const clearBillDraft = () => {
     setCart([]);
-    setDiscountState(0);
+    setOverallDiscountPercentState(0);
+    setOverallDiscountFlatState(0);
     setCustomerPhone("");
     setCustomerName("");
     setBillNote("");
@@ -1050,11 +1132,20 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             customerName: custName,
             customerPhone: custPhone,
             discount,
+            overallDiscount,
+            overallDiscountPercent,
+            overallDiscountFlat,
             paymentMode,
             cashAmount: paymentMode === "SPLIT" ? splitCash : undefined,
             upiAmount: paymentMode === "SPLIT" ? splitUpi : undefined,
             note: billNote.trim() || undefined,
-            items: cart.map((c) => ({ variantId: c.variantId, qty: c.qty })),
+            items: cart.map((c) => ({
+              variantId: c.variantId,
+              qty: c.qty,
+              discountPercent: c.discountPercent ?? 0,
+              discountFlat: c.discountFlat ?? 0,
+              discountAmount: computeItemDiscountAmount(c),
+            })),
           }),
         });
         const soldMlByProd = new Map<string, number>();
@@ -1113,9 +1204,15 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       idempotencyKey,
       customerName: custName,
       customerPhone: custPhone,
-      items: cart,
+      items: cart.map((c) => ({
+        ...c,
+        discountAmount: computeItemDiscountAmount(c),
+      })),
       subtotal: showPrices ? cartSubtotal : null,
       discount: showPrices ? discount : null,
+      overallDiscount: showPrices ? overallDiscount : null,
+      overallDiscountPercent: showPrices ? overallDiscountPercent : null,
+      overallDiscountFlat: showPrices ? overallDiscountFlat : null,
       total: showPrices ? cartTotal : null,
       paymentMode,
       cashAmount: paymentMode === "SPLIT" ? splitCash : null,
@@ -1153,6 +1250,9 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
               customerName: bill.customerName,
               customerPhone: bill.customerPhone,
               discount: bill.discount ?? 0,
+              overallDiscount: bill.overallDiscount ?? undefined,
+              overallDiscountPercent: bill.overallDiscountPercent ?? undefined,
+              overallDiscountFlat: bill.overallDiscountFlat ?? undefined,
               paymentMode: bill.paymentMode,
               cashAmount: bill.cashAmount ?? undefined,
               upiAmount: bill.upiAmount ?? undefined,
@@ -1160,6 +1260,9 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
               items: bill.items.map((it) => ({
                 variantId: it.variantId,
                 qty: it.qty,
+                discountPercent: it.discountPercent ?? 0,
+                discountFlat: it.discountFlat ?? 0,
+                discountAmount: computeItemDiscountAmount(it),
               })),
             }),
           });
@@ -1498,9 +1601,15 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         setBillNote,
         cart,
         cartSubtotal,
+        itemDiscountTotal,
+        overallDiscount,
+        overallDiscountPercent,
+        overallDiscountFlat,
         cartTotal,
         discount,
         setDiscount,
+        setOverallDiscount,
+        updateCartItemDiscount,
         paymentMode,
         setPaymentMode,
         splitCash,

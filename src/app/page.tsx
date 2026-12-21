@@ -18,6 +18,7 @@ import { PosIcon, ReceiptLongIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
 import { ThermalReceiptModal } from "@/components/ThermalReceiptModal";
 import {
+  computeItemDiscountAmount,
   formatINR,
   formatVolumeMl,
   parseMlAmount,
@@ -56,9 +57,12 @@ export default function CrmBillingPage() {
     setBillNote,
     cart,
     cartSubtotal,
+    itemDiscountTotal,
+    overallDiscount,
     cartTotal,
     discount,
-    setDiscount,
+    setOverallDiscount,
+    updateCartItemDiscount,
     paymentMode,
     setPaymentMode,
     splitCash,
@@ -86,6 +90,9 @@ export default function CrmBillingPage() {
   >(null);
   const [discountPercentInput, setDiscountPercentInput] = useState("");
   const [discountFlatInput, setDiscountFlatInput] = useState("");
+  const [expandedDiscountIds, setExpandedDiscountIds] = useState<
+    Record<string, boolean>
+  >({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receiptBill, setReceiptBill] = useState<OfflineBillRecord | null>(
@@ -165,8 +172,175 @@ export default function CrmBillingPage() {
     setDiscountFlatInput(nextFlatRaw);
     const pct = Math.min(100, Math.max(0, Number(nextPctRaw) || 0));
     const flat = Math.max(0, Number(nextFlatRaw) || 0);
-    const pctRupees = Math.round((cartSubtotal * pct) / 100);
-    setDiscount(Math.round(pctRupees + flat));
+    setOverallDiscount(pct, flat);
+  };
+
+  const toggleItemDiscountBox = (variantId: string) => {
+    setExpandedDiscountIds((prev) => ({
+      ...prev,
+      [variantId]: !prev[variantId],
+    }));
+  };
+
+  const renderExpandableCartRow = (
+    item: (typeof cart)[number],
+    variant: "card" | "checkout"
+  ) => {
+    const gross = Math.max(0, (item.unitPrice ?? 0) * item.qty);
+    const itemDisc = computeItemDiscountAmount(item);
+    const net = Math.max(0, gross - itemDisc);
+    const isExpanded = Boolean(expandedDiscountIds[item.variantId]);
+
+    return (
+      <div
+        key={`${variant}-${item.variantId}`}
+        className={
+          variant === "checkout"
+            ? "rounded-[4px] border border-[#E5DFD3] bg-white p-2.5 text-xs"
+            : "py-2.5 text-xs"
+        }
+      >
+        {/* Single-line product row with dropdown arrow */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="truncate font-serif font-bold text-[#121212]">
+              {item.productName}
+            </span>
+            <span className="shrink-0 text-[10.5px] text-[#666666]">
+              ({item.mlSize})
+            </span>
+            {showPrices && itemDisc > 0 && (
+              <span className="shrink-0 rounded-[3px] bg-[#157A4F]/10 px-1.5 py-0.5 text-[9.5px] font-bold text-[#157A4F]">
+                -{formatINR(itemDisc)}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label="Decrease quantity"
+              onClick={() => updateCartQty(item.variantId, item.qty - 1)}
+              className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 text-[#121212] hover:border-[#121212]"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <span className="w-5 text-center font-bold text-[#121212]">
+              {item.qty}
+            </span>
+            <button
+              type="button"
+              aria-label="Increase quantity"
+              onClick={() => updateCartQty(item.variantId, item.qty + 1)}
+              className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 text-[#121212] hover:border-[#121212]"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
+
+          <span className="w-16 shrink-0 text-right font-bold text-[#121212]">
+            {showPrices ? formatINR(net) : "Hidden"}
+          </span>
+
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            aria-label={`Toggle discount for ${item.productName}`}
+            onClick={() => toggleItemDiscountBox(item.variantId)}
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
+              isExpanded || itemDisc > 0
+                ? "border-[#C5A059] bg-[#F4EFE4] text-[#121212]"
+                : "border-[#E5DFD3] bg-[#F9F6F0] text-[#666666] hover:border-[#121212] hover:text-[#121212]"
+            }`}
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${
+                isExpanded ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Expanded per-product discount box */}
+        {isExpanded && (
+          <div className="mt-2 rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-[10.5px] font-bold uppercase tracking-wider text-[#121212]">
+                {canDiscount
+                  ? `Item Discount · ${item.productName}`
+                  : "Item Discount (Restricted)"}
+              </p>
+              {canDiscount && itemDisc > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateCartItemDiscount(item.variantId, 0, 0)}
+                  className="text-[10px] font-bold uppercase text-[#B91C1C] hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-semibold text-[#666666]">
+                  Discount (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  disabled={!canDiscount}
+                  value={item.discountPercent ? String(item.discountPercent) : ""}
+                  onChange={(e) =>
+                    updateCartItemDiscount(
+                      item.variantId,
+                      Number(e.target.value) || 0,
+                      item.discountFlat ?? 0
+                    )
+                  }
+                  placeholder="e.g. 10"
+                  aria-label={`Percent discount for ${item.productName}`}
+                  className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1.5 text-xs text-[#121212] outline-none focus:border-[#C5A059] disabled:bg-[#F4EFE4]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[#666666]">
+                  Flat Amount (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  disabled={!canDiscount}
+                  value={item.discountFlat ? String(item.discountFlat) : ""}
+                  onChange={(e) =>
+                    updateCartItemDiscount(
+                      item.variantId,
+                      item.discountPercent ?? 0,
+                      Number(e.target.value) || 0
+                    )
+                  }
+                  placeholder="e.g. 50"
+                  aria-label={`Flat discount for ${item.productName}`}
+                  className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-2.5 py-1.5 text-xs text-[#121212] outline-none focus:border-[#C5A059] disabled:bg-[#F4EFE4]"
+                />
+              </div>
+            </div>
+            {showPrices && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DFD3] pt-1.5 text-[10.5px] text-[#666666]">
+                <span>
+                  {item.qty} × {formatINR(item.unitPrice)} = {formatINR(gross)}
+                </span>
+                <span className="font-bold text-[#121212]">
+                  {itemDisc > 0
+                    ? `Off -${formatINR(itemDisc)} · Net ${formatINR(net)}`
+                    : `Net ${formatINR(net)}`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
   };
 
   if (!canBill) {
@@ -293,6 +467,7 @@ export default function CrmBillingPage() {
       setActiveCustDropdown(null);
       setDiscountPercentInput("");
       setDiscountFlatInput("");
+      setExpandedDiscountIds({});
       setQuery("");
 
       const isAndroid =
@@ -352,6 +527,7 @@ export default function CrmBillingPage() {
                 setCategory("All");
                 setDiscountPercentInput("");
                 setDiscountFlatInput("");
+                setExpandedDiscountIds({});
                 setProductDropdownOpen(false);
                 setActiveCustDropdown(null);
                 showToast("Started a fresh bill");
@@ -718,48 +894,7 @@ export default function CrmBillingPage() {
           </div>
 
           <div className="divide-y divide-[#E5DFD3]">
-            {cart.map((item) => (
-              <div
-                key={item.variantId}
-                className="flex items-center justify-between gap-3 py-2.5 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-serif font-bold text-[#121212]">
-                    {item.productName}
-                  </p>
-                  <p className="text-[11px] text-[#666666]">
-                    {item.mlSize}
-                    {showPrices ? ` · ${formatINR(item.unitPrice)}` : ""}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Decrease quantity"
-                    onClick={() => updateCartQty(item.variantId, item.qty - 1)}
-                    className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 text-[#121212] hover:border-[#121212]"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="w-6 text-center font-bold text-[#121212]">
-                    {item.qty}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Increase quantity"
-                    onClick={() => updateCartQty(item.variantId, item.qty + 1)}
-                    className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 text-[#121212] hover:border-[#121212]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <span className="w-20 text-right font-bold text-[#121212]">
-                  {showPrices
-                    ? formatINR((item.unitPrice ?? 0) * item.qty)
-                    : "Hidden"}
-                </span>
-              </div>
-            ))}
+            {cart.map((item) => renderExpandableCartRow(item, "card"))}
           </div>
         </section>
       ) : (
@@ -828,51 +963,16 @@ export default function CrmBillingPage() {
             </div>
 
             <div className="mt-4 space-y-2">
-              {cart.map((item) => (
-                <div
-                  key={item.variantId}
-                  className="flex items-center justify-between rounded-[4px] border border-[#E5DFD3] bg-white p-2.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1 pr-2">
-                    <p className="truncate font-bold">{item.productName}</p>
-                    <p className="text-[11px] text-[#666666]">
-                      {item.mlSize}
-                      {showPrices ? ` · ${formatINR(item.unitPrice)}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label="Decrease quantity"
-                      onClick={() => updateCartQty(item.variantId, item.qty - 1)}
-                      className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 hover:border-[#121212]"
-                    >
-                      <Minus className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="w-5 text-center font-bold">{item.qty}</span>
-                    <button
-                      type="button"
-                      aria-label="Increase quantity"
-                      onClick={() => updateCartQty(item.variantId, item.qty + 1)}
-                      className="rounded-[4px] border border-[#E5DFD3] bg-[#F9F6F0] p-1 hover:border-[#121212]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <span className="ml-3 font-bold">
-                    {showPrices
-                      ? formatINR((item.unitPrice ?? 0) * item.qty)
-                      : "Hidden"}
-                  </span>
-                </div>
-              ))}
+              {cart.map((item) => renderExpandableCartRow(item, "checkout"))}
             </div>
 
             <div className="mt-4 flex flex-wrap items-start justify-between gap-4 border-y border-[#E5DFD3] py-3 text-xs">
               <div className="min-w-[200px] flex-1 space-y-2">
                 <div>
                   <label className="font-semibold text-[#121212]">
-                    {canDiscount ? "Discount (%)" : "Discount (Restricted)"}
+                    {canDiscount
+                      ? "Overall Discount (%)"
+                      : "Overall Discount (Restricted)"}
                   </label>
                   <input
                     type="number"
@@ -884,12 +984,15 @@ export default function CrmBillingPage() {
                       applyDualDiscount(e.target.value, discountFlatInput)
                     }
                     placeholder="e.g. 10%"
+                    aria-label="Overall Discount (%)"
                     className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
                   />
                 </div>
                 <div>
                   <label className="font-semibold text-[#121212]">
-                    {canDiscount ? "Flat Discount (₹)" : "Flat Discount (Restricted)"}
+                    {canDiscount
+                      ? "Overall Flat Discount (₹)"
+                      : "Overall Flat Discount (Restricted)"}
                   </label>
                   <input
                     type="number"
@@ -900,17 +1003,30 @@ export default function CrmBillingPage() {
                       applyDualDiscount(discountPercentInput, e.target.value)
                     }
                     placeholder="e.g. 100"
+                    aria-label="Overall Flat Discount (₹)"
                     className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-1.5 text-sm disabled:bg-[#F4EFE4]"
                   />
                 </div>
-                {canDiscount && discount > 0 && (
-                  <p className="text-[10.5px] font-semibold text-[#157A4F]">
-                    Total Discount: -{formatINR(discount)}
-                  </p>
-                )}
               </div>
-              <div className="text-right">
-                <p className="text-[11px] text-[#666666]">Grand Total</p>
+              <div className="min-w-[140px] space-y-1 text-right">
+                {showPrices && (
+                  <>
+                    <p className="text-[11px] text-[#666666]">
+                      Subtotal: {formatINR(cartSubtotal)}
+                    </p>
+                    {itemDiscountTotal > 0 && (
+                      <p className="text-[11px] font-semibold text-[#157A4F]">
+                        Item Discounts: -{formatINR(itemDiscountTotal)}
+                      </p>
+                    )}
+                    {overallDiscount > 0 && (
+                      <p className="text-[11px] font-semibold text-[#157A4F]">
+                        Overall Discount: -{formatINR(overallDiscount)}
+                      </p>
+                    )}
+                  </>
+                )}
+                <p className="pt-0.5 text-[11px] text-[#666666]">Grand Total</p>
                 <p className="text-xl font-extrabold text-[#121212]">
                   {showPrices ? formatINR(cartTotal) : "Price Hidden"}
                 </p>
