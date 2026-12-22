@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     .from("StockLedger")
     .select("*, variant:Variant(mlSize, sku, product:Product(*)), user:User(name)")
     .order("createdAt", { ascending: false })
-    .limit(120);
+    .limit(1000);
 
   if (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });

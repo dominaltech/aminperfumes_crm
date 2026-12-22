@@ -109,6 +109,8 @@ test.describe("Per-Product & Overall Discount Flow", () => {
     await page.setViewportSize({ width: 390, height: 844 });
 
     let capturedBillPost: Record<string, unknown> | null = null;
+    const serverBills: Array<Record<string, unknown>> = [];
+    let currentStampVersion = "v1";
 
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
@@ -162,84 +164,100 @@ test.describe("Per-Product & Overall Discount Flow", () => {
         });
       }
       if (path === "/api/sync/version") {
+        const clientV = url.searchParams.get("v") || "";
         return route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ v: "1", stamps: {} }),
+          body: JSON.stringify({
+            u: clientV === currentStampVersion,
+            v: currentStampVersion,
+            stamps: {
+              settings: "s1",
+              products: "p1",
+              bills: `b-${serverBills.length}`,
+              orders: "o1",
+              customers: "c1",
+              ledger: "l1",
+              staff: "st1",
+            },
+          }),
         });
       }
       if (path === "/api/bills" && method === "GET") {
         return route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify([]),
+          body: JSON.stringify(serverBills),
         });
       }
       if (path === "/api/bills" && method === "POST") {
         capturedBillPost = route.request().postDataJSON() as Record<string, unknown>;
+        const createdBill = {
+          id: "bill-1",
+          billNo: "AP0099",
+          idempotencyKey: capturedBillPost.idempotencyKey,
+          customerName: capturedBillPost.customerName,
+          customerPhone: capturedBillPost.customerPhone,
+          items: [
+            {
+              productId: "prod-1",
+              variantId: "var-1",
+              productName: "Oud Satin",
+              mlSize: "6ml",
+              sku: "OUD-6",
+              unitPrice: 500,
+              qty: 1,
+              maxStock: 80,
+              discountPercent: 10,
+              discountFlat: 0,
+              discountAmount: 50,
+            },
+            {
+              productId: "prod-2",
+              variantId: "var-2",
+              productName: "Rose Musk",
+              mlSize: "6ml",
+              sku: "ROSE-6",
+              unitPrice: 300,
+              qty: 1,
+              maxStock: 80,
+              discountPercent: 0,
+              discountFlat: 0,
+              discountAmount: 0,
+            },
+            {
+              productId: "prod-3",
+              variantId: "var-3",
+              productName: "Amber Noir",
+              mlSize: "100ml",
+              sku: "AMB-100",
+              unitPrice: 800,
+              qty: 1,
+              maxStock: 15,
+              discountPercent: 0,
+              discountFlat: 0,
+              discountAmount: 0,
+            },
+          ],
+          subtotal: 1600,
+          discount: 250,
+          overallDiscount: 200,
+          overallDiscountPercent: 10,
+          overallDiscountFlat: 45,
+          total: 1350,
+          paymentMode: "UPI",
+          createdBy: "Mudassar Shaikh",
+          createdById: "staff-admin",
+          status: "ACTIVE",
+          syncStatus: "SYNCED",
+          createdAt: new Date().toISOString(),
+        };
+        serverBills.unshift(createdBill);
+        currentStampVersion = "v2";
         return route.fulfill({
           status: 201,
           contentType: "application/json",
-          body: JSON.stringify({
-            id: "bill-1",
-            billNo: "AP0099",
-            idempotencyKey: capturedBillPost.idempotencyKey,
-            customerName: capturedBillPost.customerName,
-            customerPhone: capturedBillPost.customerPhone,
-            items: [
-              {
-                productId: "prod-1",
-                variantId: "var-1",
-                productName: "Oud Satin",
-                mlSize: "6ml",
-                sku: "OUD-6",
-                unitPrice: 500,
-                qty: 1,
-                maxStock: 80,
-                discountPercent: 10,
-                discountFlat: 0,
-                discountAmount: 50,
-              },
-              {
-                productId: "prod-2",
-                variantId: "var-2",
-                productName: "Rose Musk",
-                mlSize: "6ml",
-                sku: "ROSE-6",
-                unitPrice: 300,
-                qty: 1,
-                maxStock: 80,
-                discountPercent: 0,
-                discountFlat: 0,
-                discountAmount: 0,
-              },
-              {
-                productId: "prod-3",
-                variantId: "var-3",
-                productName: "Amber Noir",
-                mlSize: "100ml",
-                sku: "AMB-100",
-                unitPrice: 800,
-                qty: 1,
-                maxStock: 15,
-                discountPercent: 0,
-                discountFlat: 0,
-                discountAmount: 0,
-              },
-            ],
-            subtotal: 1600,
-            discount: 250,
-            overallDiscount: 200,
-            overallDiscountPercent: 10,
-            overallDiscountFlat: 45,
-            total: 1350,
-            paymentMode: "UPI",
-            createdBy: "Mudassar Shaikh",
-            createdById: "staff-admin",
-            status: "ACTIVE",
-            syncStatus: "SYNCED",
-            createdAt: new Date().toISOString(),
-          }),
+          body: JSON.stringify(createdBill),
         });
       }
       return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
@@ -323,6 +341,31 @@ test.describe("Per-Product & Overall Discount Flow", () => {
     expect(postedItems[0].discountAmount).toBe(50);
     expect(postedItems[1].discountAmount).toBe(0);
     expect(postedItems[2].discountAmount).toBe(0);
+
+    // Close receipt, wait past the 150ms background sync, and verify daily bill persists in Bills & Analytics
+    await page.getByRole("button", { name: /Close receipt/i }).click();
+    await page.waitForTimeout(350);
+
+    await page.getByRole("link", { name: /^Bills$/i }).first().click();
+    await expect(
+      page.getByRole("heading", { name: /Counter Bill History/i })
+    ).toBeVisible();
+    await expect(page.getByText("AP0099", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /Today's Sales/i }).click();
+    await expect(page.getByText("AP0099", { exact: true })).toBeVisible();
+
+    // Open menu -> Analytics & Dashboard to verify daily bill stats and accurate low-stock counter
+    await page.getByRole("button", { name: /Open CRM Menu/i }).click();
+    await page.getByRole("link", { name: /10-Point Analytics/i }).click();
+    await expect(page.getByText(/₹1,350/).first()).toBeVisible();
+
+    await page.getByRole("button", { name: /Open CRM Menu/i }).click();
+    await page.getByRole("link", { name: /Dashboard Overview/i }).click();
+    await expect(page.getByText(/Low Stock Items/i)).toBeVisible();
+    // Amber Noir (BOTTLES, stock: 15, stockMl: 0) must NOT inflate Low Stock count
+    const lowStockCard = page.locator("div.amin-card", { hasText: /Low Stock Items/i });
+    await expect(lowStockCard).toContainText("0");
   });
 });
 

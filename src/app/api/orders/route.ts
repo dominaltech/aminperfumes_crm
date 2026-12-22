@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     .from("Order")
     .select("*, customer:Customer(name, phone), items:OrderItem(*)")
     .order("createdAt", { ascending: false })
-    .limit(100);
+    .limit(1000);
 
   if (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });

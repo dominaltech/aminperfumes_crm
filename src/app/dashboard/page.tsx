@@ -20,6 +20,12 @@ import { formatINR } from "@/lib/format";
 
 type QuickRange = "today" | "7d" | "month" | "all" | "custom";
 
+function istTodayKey(offsetDays = 0): string {
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+  ist.setUTCDate(ist.getUTCDate() + offsetDays);
+  return ist.toISOString().slice(0, 10);
+}
+
 const RANGE_OPTIONS: Array<{ id: QuickRange; label: string }> = [
   { id: "today", label: "Today's Sales" },
   { id: "7d", label: "Last 7 Days" },
@@ -43,20 +49,23 @@ export default function CrmDashboardPage() {
     showToast,
   } = useCrmState();
 
-  const [range, setRange] = useState<QuickRange>(
-    (analytics?.range as QuickRange) || "all"
-  );
+  const [range, setRange] = useState<QuickRange>("all");
   const [fromDate, setFromDate] = useState(
-    analytics?.fromDate || new Date().toISOString().slice(0, 10)
+    analytics?.fromDate || istTodayKey(0)
   );
   const [toDate, setToDate] = useState(
-    analytics?.toDate || new Date().toISOString().slice(0, 10)
+    analytics?.toDate || istTodayKey(0)
   );
   const [filtering, setFiltering] = useState(false);
 
-  const lowStockCount = products.filter(
-    (p) => (p.stockMl ?? 0) <= (p.lowStockMlThreshold ?? 50)
-  ).length;
+  const lowStockCount = products.filter((p) => {
+    if (p.stockMode === "BOTTLES" || p.stockMode === "ITEMS") {
+      return (p.variants ?? []).some(
+        (v) => v.isActive !== false && v.stock <= (v.lowStockThreshold ?? 5)
+      );
+    }
+    return (p.stockMl ?? 0) <= (p.lowStockMlThreshold ?? 50);
+  }).length;
 
   if (!isAdmin && !showAnalytics && !showTotalSales) {
     return (

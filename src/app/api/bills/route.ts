@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
     .from("Bill")
     .select("*, createdBy:User(name), items:BillItem(*)")
     .order("createdAt", { ascending: false })
-    .limit(200);
+    .limit(2000);
 
   if (auth.role === "HELPER") {
     query = query.eq("createdById", auth.sub);

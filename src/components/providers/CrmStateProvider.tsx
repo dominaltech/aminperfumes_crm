@@ -526,6 +526,17 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
   const syncCheckInFlightRef = useRef(false);
   const currentSnapshotRef = useRef<OfflineSnapshot | null>(null);
 
+  const patchLocalSnapshot = useCallback(
+    (updater: (prev: OfflineSnapshot) => OfflineSnapshot) => {
+      const prev = currentSnapshotRef.current;
+      if (!prev) return;
+      const next = updater(prev);
+      currentSnapshotRef.current = next;
+      writeOfflineSnapshot(next);
+    },
+    []
+  );
+
   const loadAuthorizedData = useCallback(
     async (
       user: AuthStaffUser,
@@ -561,17 +572,37 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         const hasPrev = Boolean(snap && prevS && nextS && !force);
 
         const needSettings = !hasPrev || prevS!.settings !== nextS!.settings;
-        const needProducts = !hasPrev || prevS!.products !== nextS!.products;
-        const needCustomers = !hasPrev || prevS!.customers !== nextS!.customers;
-        const needBills = !hasPrev || prevS!.bills !== nextS!.bills;
-        const needOrders = !hasPrev || prevS!.orders !== nextS!.orders;
-        const needLedger = !hasPrev || prevS!.ledger !== nextS!.ledger;
-        const needAnalytics = !hasPrev || needBills || needOrders;
+        const settingsRes = needSettings
+          ? await safe(
+              true,
+              () => crmFetch<ShopSettings>("/settings"),
+              snap?.settings ?? DEFAULT_SETTINGS
+            )
+          : snap!.settings;
+
+        const resolvedPerms =
+          !admin && settingsRes.managerPermissions
+            ? settingsRes.managerPermissions
+            : perms;
+        const permsExpanded =
+          JSON.stringify(resolvedPerms) !== JSON.stringify(perms);
+
+        const needProducts =
+          !hasPrev || prevS!.products !== nextS!.products || permsExpanded;
+        const needCustomers =
+          !hasPrev || prevS!.customers !== nextS!.customers || permsExpanded;
+        const needBills =
+          !hasPrev || prevS!.bills !== nextS!.bills || permsExpanded;
+        const needOrders =
+          !hasPrev || prevS!.orders !== nextS!.orders || permsExpanded;
+        const needLedger =
+          !hasPrev || prevS!.ledger !== nextS!.ledger || permsExpanded;
+        const needAnalytics =
+          !hasPrev || needBills || needOrders || permsExpanded;
         const needStaff = !hasPrev || prevS!.staff !== nextS!.staff;
 
-        const includeInactive = admin || perms.canManageProducts;
+        const includeInactive = admin || resolvedPerms.canManageProducts;
         const [
-          settingsRes,
           productsRes,
           customersRes,
           billsRes,
@@ -580,9 +611,6 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
           analyticsRes,
           staffRes,
         ] = await Promise.all([
-          needSettings
-            ? safe(true, () => crmFetch<ShopSettings>("/settings"), snap?.settings ?? DEFAULT_SETTINGS)
-            : Promise.resolve(snap!.settings),
           needProducts
             ? safe(
               true,
@@ -595,35 +623,35 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             : Promise.resolve(snap!.products),
           needCustomers
             ? safe(
-              admin || perms.canViewCustomers,
+              admin || resolvedPerms.canViewCustomers,
               () => crmFetch<CustomerRecord[]>("/customers"),
               snap?.customers ?? []
             )
             : Promise.resolve(snap!.customers),
           needBills
             ? safe(
-              admin || perms.canViewBills || user.role === "HELPER",
+              admin || resolvedPerms.canViewBills || user.role === "HELPER",
               () => crmFetch<OfflineBillRecord[]>("/bills"),
               snap?.bills ?? []
             )
             : Promise.resolve(snap!.bills),
           needOrders
             ? safe(
-              admin || perms.canManageOrders,
+              admin || resolvedPerms.canManageOrders,
               () => crmFetch<OnlineOrderRecord[]>("/orders"),
               snap?.onlineOrders ?? []
             )
             : Promise.resolve(snap!.onlineOrders),
           needLedger
             ? safe(
-              admin || perms.canManageStock,
+              admin || resolvedPerms.canManageStock,
               () => crmFetch<StockLedgerRecord[]>("/stock/ledger"),
               snap?.stockLedger ?? []
             )
             : Promise.resolve(snap!.stockLedger),
           needAnalytics
             ? safe(
-              admin || perms.canViewAnalytics,
+              admin || resolvedPerms.canViewAnalytics,
               () => crmFetch<AnalyticsSnapshot>("/analytics/summary"),
               snap?.analytics ?? null
             )
@@ -651,10 +679,6 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         setAnalytics(analyticsRes);
         setStaffAccounts(staffRes);
 
-        const resolvedPerms =
-          !admin && settingsRes.managerPermissions
-            ? settingsRes.managerPermissions
-            : perms;
         const nextSnap: OfflineSnapshot = {
           v: options?.nextV ?? snap?.v,
           stamps: options?.nextStamps ?? snap?.stamps,
@@ -708,12 +732,13 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         setReady(true);
       };
 
-      // 0ms instant boot from local PWA store (IndexedDB or localStorage)
+      // 0ms instant boot ONLY on initial unhydrated mount
+      const isColdBoot = !currentSnapshotRef.current;
       let localSnap = currentSnapshotRef.current || readOfflineSnapshot();
       if (!localSnap) {
         localSnap = await readSnapshotFromIdb();
       }
-      if (localSnap) {
+      if (localSnap && isColdBoot) {
         applyLocalSnap(localSnap);
       }
 
@@ -1165,9 +1190,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             );
           }
         }
-        setBills((prev) => [created, ...prev]);
-        setProducts((prev) =>
-          prev.map((p) => {
+        const deductProductsSnapshot = (list: Product[]) =>
+          list.map((p) => {
             if (isPieceStockMode(p.stockMode)) {
               const hasHit = p.variants.some((v) => soldPcsByVariant.has(v.id));
               if (!hasHit) return p;
@@ -1184,12 +1208,19 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
             const used = soldMlByProd.get(p.id) ?? 0;
             if (!used) return p;
             return { ...p, stockMl: Math.max(0, (p.stockMl ?? 0) - used) };
-          })
-        );
+          });
+
+        setBills((prev) => [created, ...prev]);
+        setProducts(deductProductsSnapshot);
+        patchLocalSnapshot((snap) => ({
+          ...snap,
+          bills: [created, ...snap.bills.filter((b) => b.id !== created.id)],
+          products: deductProductsSnapshot(snap.products),
+        }));
         clearBillDraft();
         showToast(`Bill ${created.billNo} saved!`);
-        // Background refresh so checkout + RawBT print popup triggers immediately
-        window.setTimeout(() => void refreshAll(), 150);
+        // Background delta sync so Bills, StockLedger & Analytics update immediately
+        window.setTimeout(() => void refreshAll(false), 150);
         return created;
       } catch (err) {
         if (err instanceof Error && !err.message.includes("Failed to fetch")) {
@@ -1329,6 +1360,15 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
 
   const cancelBill = async (billId: string) => {
     await crmFetch(`/bills/${billId}/cancel`, { method: "POST" });
+    setBills((prev) =>
+      prev.map((b) => (b.id === billId ? { ...b, status: "CANCELLED" } : b))
+    );
+    patchLocalSnapshot((snap) => ({
+      ...snap,
+      bills: snap.bills.map((b) =>
+        b.id === billId ? { ...b, status: "CANCELLED" } : b
+      ),
+    }));
     await refreshAll();
     showToast("Bill cancelled & stock restored.");
   };
@@ -1514,6 +1554,14 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin && updated.managerPermissions) {
       setPermissions(updated.managerPermissions);
     }
+    patchLocalSnapshot((snap) => ({
+      ...snap,
+      settings: updated,
+      permissions:
+        !isAdmin && updated.managerPermissions
+          ? updated.managerPermissions
+          : snap.permissions,
+    }));
     showToast("Settings saved successfully.");
   };
 
@@ -1521,6 +1569,7 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) return;
     const rows = await crmFetch<StaffAccountRecord[]>("/staff");
     setStaffAccounts(rows);
+    patchLocalSnapshot((snap) => ({ ...snap, staffAccounts: rows }));
   };
 
   const createStaffAccount: CrmStateContextValue["createStaffAccount"] = async (
@@ -1531,6 +1580,10 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify(payload),
     });
     setStaffAccounts((prev) => [...prev, created]);
+    patchLocalSnapshot((snap) => ({
+      ...snap,
+      staffAccounts: [...(snap.staffAccounts ?? []), created],
+    }));
     showToast(`Created account @${created.username}`);
     return created;
   };
@@ -1549,15 +1602,26 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     setStaffAccounts((prev) =>
       prev.map((acc) => (acc.id === id ? res.user : acc))
     );
-    if (staffUser?.id === id) {
-      setStaffUser({
-        id: res.user.id,
-        name: res.user.name,
-        username: res.user.username,
-        phone: res.user.phone,
-        role: res.user.role,
-      });
+    const updatedUser =
+      staffUser?.id === id
+        ? {
+            id: res.user.id,
+            name: res.user.name,
+            username: res.user.username,
+            phone: res.user.phone,
+            role: res.user.role,
+          }
+        : undefined;
+    if (updatedUser) {
+      setStaffUser(updatedUser);
     }
+    patchLocalSnapshot((snap) => ({
+      ...snap,
+      staffUser: updatedUser ?? snap.staffUser,
+      staffAccounts: (snap.staffAccounts ?? []).map((acc) =>
+        acc.id === id ? res.user : acc
+      ),
+    }));
     showToast("Credentials updated.");
     return res.user;
   };

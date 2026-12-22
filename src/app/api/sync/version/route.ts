@@ -51,20 +51,17 @@ export async function GET(req: NextRequest) {
         .select("id,stock,pricePaise,isActive")
         .order("id", { ascending: true }),
       sb
-        .from("OfflineBill")
-        .select("id,createdAt,isCancelled", { count: "exact" })
-        .order("createdAt", { ascending: false })
-        .limit(1),
+        .from("Bill")
+        .select("id,createdAt,isCancelled,totalPaise", { count: "exact" })
+        .order("createdAt", { ascending: false }),
       sb
         .from("Order")
         .select("id,updatedAt,orderStatus", { count: "exact" })
-        .order("updatedAt", { ascending: false })
-        .limit(1),
+        .order("updatedAt", { ascending: false }),
       sb
         .from("Customer")
-        .select("id,createdAt", { count: "exact" })
-        .order("createdAt", { ascending: false })
-        .limit(1),
+        .select("id,updatedAt", { count: "exact" })
+        .order("updatedAt", { ascending: false }),
       sb
         .from("StockLedger")
         .select("id,createdAt", { count: "exact" })
@@ -72,11 +69,19 @@ export async function GET(req: NextRequest) {
         .limit(1),
       admin
         ? sb
-          .from("StaffUser")
-          .select("id,isActive,updatedAt")
+          .from("User")
+          .select("id,name,username,phone,role,isActive,updatedAt")
+          .in("role", ["ADMIN", "MANAGER", "HELPER"])
           .order("id", { ascending: true })
         : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     ]);
+
+    const visibleBills =
+      auth.role === "HELPER"
+        ? (billsRes.data ?? []).filter(
+            (b) => (b as { createdById?: string }).createdById === auth.sub
+          )
+        : (billsRes.data ?? []);
 
     const stamps = {
       settings: fnv1a(
@@ -90,20 +95,26 @@ export async function GET(req: NextRequest) {
             .join("|")}`
       ),
       bills: fnv1a(
-        `${billsRes.count ?? 0}:${billsRes.data?.[0]?.id ?? ""}:${billsRes.data?.[0]?.createdAt ?? ""}:${billsRes.data?.[0]?.isCancelled ?? ""}`
+        `${visibleBills.length}:${visibleBills
+          .map((b) => `${b.id}:${b.isCancelled ? 1 : 0}:${b.totalPaise ?? 0}`)
+          .join("|")}`
       ),
       orders: fnv1a(
-        `${ordersRes.count ?? 0}:${ordersRes.data?.[0]?.id ?? ""}:${ordersRes.data?.[0]?.updatedAt ?? ""}:${ordersRes.data?.[0]?.orderStatus ?? ""}`
+        `${ordersRes.count ?? 0}:${(ordersRes.data ?? [])
+          .map((o) => `${o.id}:${o.updatedAt}:${o.orderStatus}`)
+          .join("|")}`
       ),
       customers: fnv1a(
-        `${customersRes.count ?? 0}:${customersRes.data?.[0]?.id ?? ""}:${customersRes.data?.[0]?.createdAt ?? ""}`
+        `${customersRes.count ?? 0}:${(customersRes.data ?? [])
+          .map((c) => `${c.id}:${c.updatedAt}`)
+          .join("|")}`
       ),
       ledger: fnv1a(
         `${ledgerRes.count ?? 0}:${ledgerRes.data?.[0]?.id ?? ""}:${ledgerRes.data?.[0]?.createdAt ?? ""}`
       ),
       staff: fnv1a(
         `${auth.role}:${(staffRes.data ?? [])
-          .map((s) => `${s.id}:${s.isActive}:${s.updatedAt ?? ""}`)
+          .map((s) => `${s.id}:${s.name}:${s.username}:${s.phone}:${s.isActive}:${s.updatedAt ?? ""}`)
           .join("|")}`
       ),
     };
