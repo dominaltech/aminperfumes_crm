@@ -183,6 +183,36 @@ test.describe("Per-Product & Overall Discount Flow", () => {
           }),
         });
       }
+      if (path.startsWith("/api/bills/") && method === "PATCH") {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        if (serverBills.length > 0) {
+          serverBills[0] = {
+            ...serverBills[0],
+            customerName: body.customerName || "Walk-in Guest",
+            customerPhone: body.customerPhone || "Walk-in",
+            note: body.note ?? null,
+            discount: body.discount ?? serverBills[0].discount,
+            overallDiscount: body.overallDiscount ?? serverBills[0].overallDiscount,
+            total: Math.max(0, 1600 - Number(body.discount ?? 250)),
+            paymentMode: body.paymentMode ?? serverBills[0].paymentMode,
+          };
+          currentStampVersion = "v3";
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(serverBills[0]),
+          });
+        }
+      }
+      if (path.startsWith("/api/bills/") && method === "DELETE") {
+        serverBills.length = 0;
+        currentStampVersion = "v4";
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true, id: "bill-1" }),
+        });
+      }
       if (path === "/api/bills" && method === "GET") {
         return route.fulfill({
           status: 200,
@@ -313,14 +343,22 @@ test.describe("Per-Product & Overall Discount Flow", () => {
     );
     expect(overflow).toBe(false);
 
-    // Submit & verify Thermal Receipt Preview displays breakdown cleanly
+    // Stub window.print so checkout triggers OS print directly with NO custom modal popup
+    await page.evaluate(() => {
+      (window as unknown as { __printCount?: number }).__printCount = 0;
+      window.print = () => {
+        (window as unknown as { __printCount?: number }).__printCount =
+          ((window as unknown as { __printCount?: number }).__printCount ?? 0) + 1;
+      };
+    });
+
+    // Submit & verify direct print triggers without custom "Thermal Receipt" popup
     await page
       .getByRole("button", { name: /Save Bill & Print Receipt/i })
       .click();
 
-    await expect(
-      page.getByText(/Thermal Receipt/i)
-    ).toBeVisible();
+    await expect(page.getByText(/Thermal Receipt/i)).toHaveCount(0);
+    await expect(page.locator("#thermal-print-sheet")).toBeAttached();
     const receiptSheet = page.locator("#thermal-print-sheet");
     await expect(receiptSheet).toContainText("Item Disc (10%)");
     await expect(receiptSheet).toContainText("-₹50");
@@ -328,6 +366,14 @@ test.describe("Per-Product & Overall Discount Flow", () => {
     await expect(receiptSheet).toContainText("Overall Discount");
     await expect(receiptSheet).toContainText("-₹200");
     await expect(receiptSheet).toContainText("₹1,350");
+
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { __printCount?: number }).__printCount ?? 0
+        )
+      )
+      .toBeGreaterThanOrEqual(1);
 
     // Assert API request payload structure
     expect(capturedBillPost).not.toBeNull();
@@ -342,8 +388,7 @@ test.describe("Per-Product & Overall Discount Flow", () => {
     expect(postedItems[1].discountAmount).toBe(0);
     expect(postedItems[2].discountAmount).toBe(0);
 
-    // Close receipt, wait past the 150ms background sync, and verify daily bill persists in Bills & Analytics
-    await page.getByRole("button", { name: /Close receipt/i }).click();
+    // Wait past the 150ms background sync, navigate to Bills and verify Edit + Delete (no Cancel)
     await page.waitForTimeout(350);
 
     await page.getByRole("link", { name: /^Bills$/i }).first().click();
@@ -351,6 +396,7 @@ test.describe("Per-Product & Overall Discount Flow", () => {
       page.getByRole("heading", { name: /Counter Bill History/i })
     ).toBeVisible();
     await expect(page.getByText("AP0099", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Cancel$/i })).toHaveCount(0);
 
     await page.getByRole("button", { name: /Today's Sales/i }).click();
     await expect(page.getByText("AP0099", { exact: true })).toBeVisible();
@@ -363,9 +409,30 @@ test.describe("Per-Product & Overall Discount Flow", () => {
     await page.getByRole("button", { name: /Open CRM Menu/i }).click();
     await page.getByRole("link", { name: /Dashboard Overview/i }).click();
     await expect(page.getByText(/Low Stock Items/i)).toBeVisible();
-    // Amber Noir (BOTTLES, stock: 15, stockMl: 0) must NOT inflate Low Stock count
     const lowStockCard = page.locator("div.amin-card", { hasText: /Low Stock Items/i });
     await expect(lowStockCard).toContainText("0");
+
+    // Go back to Bills to test Edit Bill and Delete Confirmation modal
+    await page.getByRole("link", { name: /^Bills$/i }).first().click();
+    await page.getByRole("button", { name: "Edit AP0099", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: /Edit Bill AP0099/i })
+    ).toBeVisible();
+    await page.getByPlaceholder("Walk-in Guest").fill("Zaid Khan");
+    await page.getByRole("button", { name: /Save Changes/i }).click();
+    await expect(page.getByText(/Zaid Khan/)).toBeVisible();
+
+    // Test Delete confirmation popup -> Keep Bill first, then Yes, Delete Bill
+    await page.getByRole("button", { name: "Delete AP0099", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: /Delete Bill AP0099\?/i })
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Keep Bill/i }).click();
+    await expect(page.getByText("AP0099", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Delete AP0099", exact: true }).click();
+    await page.getByRole("button", { name: /Yes, Delete Bill/i }).click();
+    await expect(page.getByText("AP0099", { exact: true })).toHaveCount(0);
   });
 });
 

@@ -166,6 +166,29 @@ interface CrmStateContextValue {
   saveAndCreateBill: () => Promise<OfflineBillRecord>;
   syncOfflineBills: () => Promise<void>;
   discardQueuedBill: (billId: string) => void;
+  updateBill: (
+    billId: string,
+    payload: {
+      customerName: string;
+      customerPhone: string;
+      discount: number;
+      overallDiscount: number;
+      overallDiscountPercent: number;
+      overallDiscountFlat: number;
+      paymentMode: OfflinePaymentMode;
+      cashAmount?: number;
+      upiAmount?: number;
+      note?: string;
+      items: Array<{
+        variantId: string;
+        qty: number;
+        discountPercent?: number;
+        discountFlat?: number;
+        discountAmount?: number;
+      }>;
+    }
+  ) => Promise<OfflineBillRecord>;
+  deleteBill: (billId: string) => Promise<void>;
   cancelBill: (billId: string) => Promise<void>;
   adjustProductMlStock: (
     productId: string,
@@ -1358,6 +1381,98 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
     showToast("Offline queued bill discarded.");
   };
 
+  const updateBill: CrmStateContextValue["updateBill"] = async (
+    billId,
+    payload
+  ) => {
+    if (billId.startsWith("queued-")) {
+      const queue = readQueuedBills();
+      const target = queue.find((b) => b.id === billId);
+      if (!target) throw new Error("Queued bill not found");
+      const mappedItems = payload.items.map((it) => {
+        const prevItem = target.items.find((x) => x.variantId === it.variantId);
+        const prod = products.find((p) =>
+          p.variants.some((v) => v.id === it.variantId)
+        );
+        const variant = prod?.variants.find((v) => v.id === it.variantId);
+        const unitPrice = prevItem?.unitPrice ?? variant?.price ?? 0;
+        return {
+          productId: prod?.id ?? prevItem?.productId ?? "",
+          variantId: it.variantId,
+          productName: prod?.name ?? prevItem?.productName ?? "Perfume",
+          mlSize: variant?.mlSize ?? prevItem?.mlSize ?? "",
+          sku: variant?.sku ?? prevItem?.sku ?? "",
+          unitPrice: showPrices ? unitPrice : null,
+          qty: it.qty,
+          maxStock: prevItem?.maxStock ?? variant?.stock ?? 999,
+          discountPercent: it.discountPercent ?? 0,
+          discountFlat: it.discountFlat ?? 0,
+          discountAmount: it.discountAmount ?? 0,
+        };
+      });
+      const summary = computeBillDiscountSummary(
+        mappedItems,
+        payload.overallDiscountPercent,
+        payload.overallDiscountFlat
+      );
+      const updatedQueued: OfflineBillRecord = {
+        ...target,
+        customerName: payload.customerName.trim() || "Walk-in Guest",
+        customerPhone: payload.customerPhone.trim() || "Walk-in",
+        items: mappedItems,
+        subtotal: showPrices ? summary.subtotal : null,
+        discount: showPrices ? summary.totalDiscount : null,
+        overallDiscount: showPrices ? summary.overallDiscount : null,
+        overallDiscountPercent: showPrices ? payload.overallDiscountPercent : 0,
+        overallDiscountFlat: showPrices ? payload.overallDiscountFlat : 0,
+        total: showPrices ? summary.grandTotal : null,
+        paymentMode: payload.paymentMode,
+        cashAmount:
+          payload.paymentMode === "SPLIT" ? payload.cashAmount ?? null : null,
+        upiAmount:
+          payload.paymentMode === "SPLIT" ? payload.upiAmount ?? null : null,
+        note: payload.note?.trim() || null,
+      };
+      const nextQueue = queue.map((b) =>
+        b.id === billId ? updatedQueued : b
+      );
+      writeQueuedBills(nextQueue);
+      setBills((prev) =>
+        prev.map((b) => (b.id === billId ? updatedQueued : b))
+      );
+      showToast(`Bill ${updatedQueued.billNo} updated.`);
+      return updatedQueued;
+    }
+
+    const updated = await crmFetch<OfflineBillRecord>(`/bills/${billId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    setBills((prev) => prev.map((b) => (b.id === billId ? updated : b)));
+    patchLocalSnapshot((snap) => ({
+      ...snap,
+      bills: snap.bills.map((b) => (b.id === billId ? updated : b)),
+    }));
+    window.setTimeout(() => void refreshAll(false), 120);
+    showToast(`Bill ${updated.billNo} updated.`);
+    return updated;
+  };
+
+  const deleteBill = async (billId: string) => {
+    if (billId.startsWith("queued-")) {
+      discardQueuedBill(billId);
+      return;
+    }
+    await crmFetch(`/bills/${billId}`, { method: "DELETE" });
+    setBills((prev) => prev.filter((b) => b.id !== billId));
+    patchLocalSnapshot((snap) => ({
+      ...snap,
+      bills: snap.bills.filter((b) => b.id !== billId),
+    }));
+    window.setTimeout(() => void refreshAll(false), 120);
+    showToast("Bill deleted & stock restored.");
+  };
+
   const cancelBill = async (billId: string) => {
     await crmFetch(`/bills/${billId}/cancel`, { method: "POST" });
     setBills((prev) =>
@@ -1690,6 +1805,8 @@ export function CrmStateProvider({ children }: { children: React.ReactNode }) {
         saveAndCreateBill,
         syncOfflineBills,
         discardQueuedBill,
+        updateBill,
+        deleteBill,
         cancelBill,
         adjustProductMlStock,
         adjustBottleStock,

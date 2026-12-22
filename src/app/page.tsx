@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { PosIcon, ReceiptLongIcon } from "@/components/FlutterIcons";
 import { useCrmState } from "@/components/providers/CrmStateProvider";
-import { ThermalReceiptModal } from "@/components/ThermalReceiptModal";
+import { PrintableReceiptSheet } from "@/components/ThermalReceiptModal";
 import {
   computeItemDiscountAmount,
   formatINR,
@@ -95,9 +95,8 @@ export default function CrmBillingPage() {
   >({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [receiptBill, setReceiptBill] = useState<OfflineBillRecord | null>(
-    null
-  );
+  const [printSheetBill, setPrintSheetBill] =
+    useState<OfflineBillRecord | null>(null);
   const [quickCustSaving, setQuickCustSaving] = useState(false);
   const [vvHeight, setVvHeight] = useState<number | null>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -472,8 +471,9 @@ export default function CrmBillingPage() {
 
       const isAndroid =
         typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
+      setPrintSheetBill(created);
       if (isAndroid) {
-        // Skip intermediate preview modal on Android and launch RawBT printer confirmation immediately
+        // Trigger Android RawBT official confirmation directly with zero custom modal
         void dispatchDirectPrintWithLogs({
           kind: "BILL",
           bill: created,
@@ -482,7 +482,17 @@ export default function CrmBillingPage() {
           showPrices,
         });
       } else {
-        setReceiptBill(created);
+        // Desktop / non-Android: render thermal sheet off-screen and open OS Print dialog directly
+        void dispatchDirectPrintWithLogs({
+          kind: "BILL",
+          bill: created,
+          settings,
+          paperWidth,
+          showPrices,
+          onFallbackSystemPrint: () => {
+            window.requestAnimationFrame(() => window.print());
+          },
+        });
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save bill");
@@ -1115,12 +1125,7 @@ export default function CrmBillingPage() {
         </div>
       )}
 
-      {receiptBill && (
-        <ThermalReceiptModal
-          bill={receiptBill}
-          onClose={() => setReceiptBill(null)}
-        />
-      )}
+      {printSheetBill && <PrintableReceiptSheet bill={printSheetBill} />}
     </div>
   );
 }

@@ -375,10 +375,12 @@ test.describe("AMIN Perfumes CRM Production E2E", () => {
       page.getByRole("heading", { name: /Counter Billing/i })
     ).toBeVisible();
     await page.goto("/bills");
-    const cancelBtn = page.getByRole("button", { name: /^Cancel$/i }).first();
-    await expect(cancelBtn).toBeVisible();
-    await cancelBtn.click();
-    await expect(page.getByText(/Bill cancelled & stock restored/i)).toBeVisible();
+    const deleteBtn = page.getByRole("button", { name: /^Delete /i }).first();
+    await expect(deleteBtn).toBeVisible();
+    await deleteBtn.click();
+    await expect(page.getByText(/Delete Bill/i)).toBeVisible();
+    await page.getByRole("button", { name: /Yes, Delete Bill/i }).click();
+    await expect(page.getByText(/Bill deleted & stock restored/i)).toBeVisible();
 
     // Clean up test customer Zoya Siddiqui
     await page.goto("/customers");

@@ -430,9 +430,10 @@ export async function dispatchDirectPrintWithLogs(params: {
   const os = detectOs(ua);
   const cols = paperWidth === "58mm" ? 32 : 48;
 
-  // Step 1: Build ESC/POS Payload
+  // Step 1: Build ESC/POS Payload immediately with zero pre-print storage overhead
   let b64 = "";
   let bytes: Uint8Array;
+  let uri = "";
   try {
     b64 =
       kind === "TEST" || !bill
@@ -442,23 +443,7 @@ export async function dispatchDirectPrintWithLogs(params: {
             showPrices,
           });
     bytes = base64ToUint8Array(b64);
-    const uri = buildRawBtUri(b64);
-
-    appendPrinterLog({
-      level: "OK",
-      step: "STEP 1 · ESC/POS BUILD",
-      summary: `${label}: Built ${bytes.length} ESC/POS bytes for ${paperWidth} (${cols} cols)`,
-      raw: `type=${kind}; paper=${paperWidth}; cols=${cols}; bytes=${bytes.length}; uriLen=${uri.length}; init=${bytes[0] === 0x1b && bytes[1] === 0x40}`,
-    });
-
-    if (uri.length > 32000) {
-      appendPrinterLog({
-        level: "WARN",
-        step: "STEP 1 · SIZE CHECK",
-        summary: `Payload URI is large (${uri.length} chars) — very long bills may exceed some Android intent limits`,
-        raw: `uriLen=${uri.length}`,
-      });
-    }
+    uri = buildRawBtUri(b64);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     appendPrinterLog({
@@ -475,45 +460,35 @@ export async function dispatchDirectPrintWithLogs(params: {
     return { ok: false, status: "NOT_OK", message: msg };
   }
 
-  // Step 2: Check Device & OS
+  // Step 2: Desktop / Non-Android -> trigger official OS System Print immediately
   if (os !== "Android") {
-    appendPrinterLog({
-      level: os === "iOS" ? "NOT_OK" : "WARN",
-      step: "STEP 2 · DEVICE CHECK",
-      summary:
-        os === "iOS"
-          ? "Device is iPhone/iPad — RawBT Bluetooth intent cannot run on iOS. Opening System Print instead."
-          : `Device is ${os} (not Android) — RawBT Android intent skipped. Opening System Print (${paperWidth}).`,
-      raw: `os=${os}; ua=${ua}`,
-    });
     if (onFallbackSystemPrint) {
       onFallbackSystemPrint();
     }
-    saveLastDispatchStatus({
-      level: "WARN",
-      summary: `Triggered System Print on ${os} (RawBT is Android-only)`,
-      timestamp: nowIso(),
-    });
+    window.setTimeout(() => {
+      appendPrinterLog({
+        level: os === "iOS" ? "NOT_OK" : "WARN",
+        step: "STEP 2 · DEVICE CHECK",
+        summary:
+          os === "iOS"
+            ? "Device is iPhone/iPad — RawBT Bluetooth intent cannot run on iOS. Opened System Print instead."
+            : `Device is ${os} (not Android) — RawBT skipped. Opened System Print (${paperWidth}).`,
+        raw: `os=${os}; ua=${ua}`,
+      });
+      saveLastDispatchStatus({
+        level: "WARN",
+        summary: `Triggered System Print on ${os}`,
+        timestamp: nowIso(),
+      });
+    }, 0);
     return {
       ok: true,
       status: "WARN",
-      message: `Opened System Print (${os}). Use Android phone for direct RawBT Bluetooth printing.`,
+      message: `Opened System Print (${os}).`,
     };
   }
 
-  appendPrinterLog({
-    level: "OK",
-    step: "STEP 2 · DEVICE CHECK",
-    summary: `Android mobile verified (${
-      window.matchMedia("(display-mode: standalone)").matches
-        ? "Installed PWA"
-        : "Browser Tab"
-    })`,
-    raw: `os=Android; online=${navigator.onLine}; secure=${window.isSecureContext}; ua=${ua}`,
-  });
-
-  // Step 3: Fire Android RawBT App Intent immediately (0ms delay for instant popup)
-  const rawBtUrl = buildRawBtUri(b64);
+  // Step 3: Fire Android RawBT App Intent FIRST at 0ms so official RawBT confirmation opens instantly
   let leftApp = false;
   const onVis = () => {
     if (document.visibilityState === "hidden" || !document.hasFocus()) {
@@ -528,16 +503,43 @@ export async function dispatchDirectPrintWithLogs(params: {
 
   try {
     const a = document.createElement("a");
-    a.href = rawBtUrl;
+    a.href = uri;
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     window.setTimeout(() => a.remove(), 200);
   } catch {
-    window.location.href = rawBtUrl;
+    window.location.href = uri;
   }
 
-  // Record intent handoff outcome cleanly in background without slowing RawBT popup
+  // Log payload details & handoff status asynchronously after RawBT intent fires
+  window.setTimeout(() => {
+    appendPrinterLog({
+      level: "OK",
+      step: "STEP 1 · ESC/POS BUILD",
+      summary: `${label}: Built ${bytes.length} ESC/POS bytes for ${paperWidth} (${cols} cols)`,
+      raw: `type=${kind}; paper=${paperWidth}; cols=${cols}; bytes=${bytes.length}; uriLen=${uri.length}; init=${bytes[0] === 0x1b && bytes[1] === 0x40}`,
+    });
+    if (uri.length > 32000) {
+      appendPrinterLog({
+        level: "WARN",
+        step: "STEP 1 · SIZE CHECK",
+        summary: `Payload URI is large (${uri.length} chars) — very long bills may exceed some Android intent limits`,
+        raw: `uriLen=${uri.length}`,
+      });
+    }
+    appendPrinterLog({
+      level: "OK",
+      step: "STEP 2 · DEVICE CHECK",
+      summary: `Android mobile verified (${
+        window.matchMedia("(display-mode: standalone)").matches
+          ? "Installed PWA"
+          : "Browser Tab"
+      })`,
+      raw: `os=Android; online=${navigator.onLine}; secure=${window.isSecureContext}; ua=${ua}`,
+    });
+  }, 0);
+
   window.setTimeout(() => {
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("blur", onBlur);
@@ -572,7 +574,7 @@ export async function dispatchDirectPrintWithLogs(params: {
   return {
     ok: true,
     status: "OK",
-    message: "Opening RawBT printer confirmation...",
+    message: "",
   };
 }
 

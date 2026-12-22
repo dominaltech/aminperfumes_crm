@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { computeBillDiscountSummary, computeItemDiscountAmount } from "@/lib/format";
 import { requireActiveStaff } from "@/lib/server/auth";
+import { serializeBill } from "@/lib/server/bills";
 import {
   checkStaffPermission,
   getShopSettingsServer,
@@ -11,76 +12,6 @@ import {
 import { getSupabaseAdmin } from "@/lib/server/supabase";
 
 export const dynamic = "force-dynamic";
-
-function serializeBill(b: Record<string, unknown>, showPrices: boolean) {
-  const creator = b.createdBy as { name?: string } | null;
-  const items = (b.items ?? []) as Array<Record<string, unknown>>;
-  const mappedItems = items.map((it) => ({
-    productId: "",
-    variantId: it.variantId,
-    productName: it.productName,
-    mlSize: it.mlSize,
-    sku: it.sku,
-    qty: it.qty,
-    maxStock: 999,
-    unitPrice: showPrices
-      ? paiseToRupees(Number(it.unitPricePaise ?? 0))
-      : null,
-    discountPercent: showPrices ? Number(it.discountPercent ?? 0) : 0,
-    discountFlat: showPrices
-      ? paiseToRupees(Number(it.discountFlatPaise ?? 0))
-      : 0,
-    discountAmount: showPrices
-      ? paiseToRupees(Number(it.discountPaise ?? 0))
-      : 0,
-  }));
-  const itemDiscountSum = showPrices
-    ? mappedItems.reduce((s, it) => s + Number(it.discountAmount ?? 0), 0)
-    : 0;
-  const totalDiscountRupees = showPrices
-    ? paiseToRupees(Number(b.discountPaise ?? 0))
-    : 0;
-  const overallDisc =
-    showPrices && b.overallDiscountPaise != null
-      ? paiseToRupees(Number(b.overallDiscountPaise))
-      : Math.max(0, totalDiscountRupees - itemDiscountSum);
-
-  return {
-    id: b.id,
-    billNo: b.billNo,
-    idempotencyKey: b.idempotencyKey,
-    customerName: b.customerName,
-    customerPhone: b.customerPhone,
-    items: mappedItems,
-    subtotal: showPrices ? paiseToRupees(Number(b.subtotalPaise ?? 0)) : null,
-    discount: showPrices ? totalDiscountRupees : null,
-    overallDiscount: showPrices ? overallDisc : null,
-    overallDiscountPercent:
-      showPrices && b.overallDiscountPercent != null
-        ? Number(b.overallDiscountPercent)
-        : 0,
-    overallDiscountFlat:
-      showPrices && b.overallDiscountFlatPaise != null
-        ? paiseToRupees(Number(b.overallDiscountFlatPaise))
-        : 0,
-    total: showPrices ? paiseToRupees(Number(b.totalPaise ?? 0)) : null,
-    paymentMode: b.paymentMode,
-    cashAmount:
-      showPrices && b.cashAmountPaise != null
-        ? paiseToRupees(Number(b.cashAmountPaise))
-        : null,
-    upiAmount:
-      showPrices && b.upiAmountPaise != null
-        ? paiseToRupees(Number(b.upiAmountPaise))
-        : null,
-    note: b.note ?? null,
-    createdBy: creator?.name ?? "Staff",
-    createdById: b.createdById,
-    status: b.isCancelled ? "CANCELLED" : "ACTIVE",
-    syncStatus: "SYNCED",
-    createdAt: b.createdAt,
-  };
-}
 
 export async function GET(req: NextRequest) {
   const auth = await requireActiveStaff(req);
@@ -120,25 +51,6 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireActiveStaff(req);
-  if (!auth) {
-    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-  }
-
-  const settings = await getShopSettingsServer();
-  let showPrices = true;
-
-  if (auth.role === "MANAGER") {
-    const { allowed, permissions } = await checkStaffPermission(
-      auth.role,
-      "canViewBills"
-    );
-    if (!allowed) {
-      return NextResponse.json({ message: "Restricted" }, { status: 403 });
-    }
-    showPrices = permissions.canViewPrices;
-  }
-
   const body = (await req.json()) as {
     idempotencyKey?: string;
     customerName?: string;
@@ -191,6 +103,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: "Invalid payment mode" }, { status: 400 });
   }
 
+  const sb = getSupabaseAdmin();
+  const variantIds = Array.from(new Set(body.items.map((i) => i.variantId)));
+
+  // Fetch auth, shop settings, and variant prices in a single parallel batch
+  const [auth, settings, variantsRes] = await Promise.all([
+    requireActiveStaff(req),
+    getShopSettingsServer(),
+    sb.from("Variant").select("id, pricePaise").in("id", variantIds),
+  ]);
+
+  if (!auth) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+
+  let showPrices = true;
+  if (auth.role === "MANAGER") {
+    if (!settings.managerPermissions.canViewBills) {
+      return NextResponse.json({ message: "Restricted" }, { status: 403 });
+    }
+    showPrices = settings.managerPermissions.canViewPrices;
+  }
+
   const hasAnyItemDiscount = body.items.some(
     (it) =>
       (Number(it.discountPercent ?? 0) || 0) > 0 ||
@@ -218,13 +152,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const sb = getSupabaseAdmin();
-
-  const variantIds = body.items.map((i) => i.variantId);
-  const { data: vRows } = await sb
-    .from("Variant")
-    .select("id, pricePaise")
-    .in("id", variantIds);
+  const vRows = variantsRes.data;
   const priceMap = new Map(
     (vRows ?? []).map((v) => [v.id, paiseToRupees(Number(v.pricePaise))])
   );
@@ -342,13 +270,15 @@ export async function POST(req: NextRequest) {
       .then(() => undefined, () => undefined);
   }
 
-  const { data: billRow } = await sb
-    .from("Bill")
-    .select("*, createdBy:User(name), items:BillItem(*)")
-    .eq("id", billId)
-    .single();
+  const [{ data: billRow }] = await Promise.all([
+    sb
+      .from("Bill")
+      .select("*, createdBy:User(name), items:BillItem(*)")
+      .eq("id", billId)
+      .single(),
+    logAudit(auth.sub, "CREATE_BILL", "Bill", String(billId)),
+  ]);
 
-  await logAudit(auth.sub, "CREATE_BILL", "Bill", String(billId));
   return NextResponse.json(
     serializeBill((billRow ?? {}) as Record<string, unknown>, showPrices),
     { status: 201 }

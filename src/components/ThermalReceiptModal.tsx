@@ -31,6 +31,151 @@ function InstagramSvg({ className = "h-3 w-3" }: { className?: string }) {
   );
 }
 
+export function PrintableReceiptSheet({ bill }: { bill: OfflineBillRecord }) {
+  const { settings, paperWidth, showPrices } = useCrmState();
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed -left-[9999px] top-0 pointer-events-none print:static print:left-0"
+    >
+      <div
+        id="thermal-print-sheet"
+        className={`print-only-sheet mx-auto w-full bg-white px-3 py-2 font-mono text-[10.5px] leading-snug text-black break-words ${
+          paperWidth === "58mm" ? "max-w-[232px]" : "max-w-[302px]"
+        }`}
+      >
+        <div className="border-b border-dashed border-neutral-400 pb-1.5 text-center">
+          <AminBrandLogo
+            variant="compact"
+            className="mx-auto mb-0.5 h-8 w-auto text-black"
+          />
+          <p className="text-xs font-bold uppercase tracking-wider leading-tight">
+            {settings.shopName}
+          </p>
+          <p className="text-[9px] font-semibold uppercase tracking-widest text-neutral-700">
+            The Scent of Trust
+          </p>
+          <p className="mt-0.5 text-[9px] leading-tight">{settings.address}</p>
+          <p className="text-[9px]">Ph: {formatReceiptPhone(settings.phone)}</p>
+        </div>
+
+        <div className="my-1.5 space-y-0.5 border-b border-dashed border-neutral-400 pb-1.5 text-[9.5px]">
+          <p className="truncate">Bill No : {bill.billNo}</p>
+          <p>Date    : {formatDateIST(bill.createdAt)}</p>
+          <p>Customer: {bill.customerName}</p>
+          {bill.customerPhone !== "Walk-in" && (
+            <p>Phone   : {bill.customerPhone}</p>
+          )}
+          {bill.note && <p>Note    : {bill.note}</p>}
+        </div>
+
+        <div className="space-y-1 border-b border-dashed border-neutral-400 pb-1.5 text-[9.5px]">
+          {bill.items.map((item) => {
+            const itemDisc = computeItemDiscountAmount(item);
+            return (
+              <div key={item.variantId}>
+                <div className="flex items-start justify-between gap-2 font-semibold">
+                  <span className="min-w-0 flex-1 break-words">
+                    {item.productName} ({item.mlSize})
+                  </span>
+                  <span className="shrink-0 text-right">
+                    {showPrices
+                      ? formatINR((item.unitPrice ?? 0) * item.qty)
+                      : "Hidden"}
+                  </span>
+                </div>
+                <p className="text-neutral-600">
+                  {showPrices
+                    ? `${item.qty} x ${formatINR(item.unitPrice)}`
+                    : `Qty: ${item.qty}`}
+                </p>
+                {showPrices && itemDisc > 0 && (
+                  <div className="flex justify-between gap-2 text-neutral-700">
+                    <span>
+                      Item Disc
+                      {(item.discountPercent ?? 0) > 0
+                        ? ` (${item.discountPercent}%)`
+                        : ""}
+                    </span>
+                    <span>-{formatINR(itemDisc)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-1.5 space-y-1 text-[10px]">
+          {showPrices ? (
+            <>
+              <div className="flex justify-between gap-2">
+                <span>Subtotal</span>
+                <span>{formatINR(bill.subtotal)}</span>
+              </div>
+              {(() => {
+                const itemDiscTotal = bill.items.reduce(
+                  (s, it) => s + computeItemDiscountAmount(it),
+                  0
+                );
+                const totalDisc = bill.discount ?? 0;
+                const overallDisc =
+                  bill.overallDiscount != null
+                    ? bill.overallDiscount
+                    : Math.max(0, totalDisc - itemDiscTotal);
+                return (
+                  <>
+                    {itemDiscTotal > 0 && (
+                      <div className="flex justify-between gap-2">
+                        <span>Item Discounts</span>
+                        <span>-{formatINR(itemDiscTotal)}</span>
+                      </div>
+                    )}
+                    {overallDisc > 0 && (
+                      <div className="flex justify-between gap-2">
+                        <span>
+                          {itemDiscTotal > 0 ? "Overall Discount" : "Discount"}
+                        </span>
+                        <span>-{formatINR(overallDisc)}</span>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+              <div className="flex justify-between gap-2 border-t border-dashed border-neutral-400 pt-1 text-[11px] font-bold">
+                <span>TOTAL ({bill.paymentMode})</span>
+                <span>{formatINR(bill.total)}</span>
+              </div>
+              {bill.paymentMode === "SPLIT" && (
+                <p className="text-[9px] text-neutral-600">
+                  Cash: {formatINR(bill.cashAmount)} | UPI:{" "}
+                  {formatINR(bill.upiAmount)}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-center font-semibold">
+              Payment Mode: {bill.paymentMode}
+            </p>
+          )}
+        </div>
+
+        <p className="mt-2 border-t border-dashed border-neutral-400 pt-1.5 text-center text-[9px] text-neutral-700">
+          {settings.invoiceFooter}
+        </p>
+
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-dashed border-neutral-300 pt-1.5 text-[9px] font-bold text-black">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <Globe className="h-3 w-3 shrink-0" /> aminperfumes.in
+          </span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <InstagramSvg className="h-3 w-3 shrink-0" /> @aminperfumesin
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ThermalReceiptModal({
   bill,
   onClose,
@@ -53,7 +198,9 @@ export function ThermalReceiptModal({
         showPrices,
         onFallbackSystemPrint: () => window.print(),
       });
-      showToast(res.message);
+      if (res.message) {
+        showToast(res.message);
+      }
     } finally {
       setPrinting(false);
     }
