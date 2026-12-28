@@ -1,5 +1,5 @@
 -- ============================================================
--- AMIN PERFUMES — SUPABASE MIGRATION 017 (BILL EDIT & DELETE + STOCK RESTORE)
+-- AMIN PERFUMES — SUPABASE MIGRATION 023 (BILL EDIT & DELETE + STOCK RESTORE)
 -- Run ONLY this file in Supabase Dashboard -> SQL Editor -> New Query
 -- Adds atomic delete_bill_tx and update_bill_tx RPC functions that
 -- cleanly restore or adjust ML_POOL / BOTTLES / ITEMS inventory & StockLedger.
