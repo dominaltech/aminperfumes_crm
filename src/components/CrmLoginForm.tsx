@@ -40,13 +40,12 @@ export function CrmLoginForm({ redirectTo }: { redirectTo?: string }) {
             className="mx-auto mb-3 h-10 w-auto text-[#D4AF37]"
             label="AMIN Perfumes Official Logo"
           />
-          <h1
-            className="text-[40px] font-semibold tracking-[0.25em] text-white leading-none"
-            style={{ fontFamily: "Georgia, 'Playfair Display', serif" }}
-          >
-            AMIN
-          </h1>
-          <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.28em] text-[#D4AF37]">
+          <AminBrandLogo
+            variant="wordmark"
+            className="mx-auto h-12 w-auto text-white"
+            label="AMIN PERFUMES"
+          />
+          <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.28em] text-[#D4AF37]">
             The Scent of Trust
           </p>
         </div>

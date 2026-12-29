@@ -125,13 +125,17 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
               label="AMIN Perfumes CRM"
             />
             <div className="min-w-0 flex-1 leading-tight">
-              <p
-                className="truncate text-sm font-bold tracking-[0.14em] text-white sm:text-lg sm:tracking-[0.18em]"
-                style={{ fontFamily: "Georgia, 'Playfair Display', serif" }}
-              >
-                AMIN CRM
-              </p>
-              <p className="truncate text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[#D4AF37] sm:text-[10px] sm:tracking-[0.12em]">
+              <div className="flex items-center gap-1.5">
+                <AminBrandLogo
+                  variant="name"
+                  className="h-[17px] w-auto shrink-0 text-white sm:h-[20px]"
+                  label="AMIN"
+                />
+                <span className="rounded-[2px] border border-[#D4AF37]/40 px-1 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-[#D4AF37]">
+                  CRM
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[#D4AF37] sm:text-[10px] sm:tracking-[0.12em]">
                 {staffUser.name} &bull; {staffUser.role}
               </p>
             </div>
@@ -228,10 +232,17 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
           <aside className="relative z-10 flex h-full w-[86vw] max-w-xs flex-col bg-[#F9F6F0] text-[#121212] shadow-2xl">
             <div className="flex items-center justify-between bg-[#0A0A0B] px-4 py-4 text-white">
               <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#D4AF37]">
-                  AMIN CRM Menu
-                </p>
-                <p className="truncate font-serif text-base font-bold text-white">
+                <div className="flex items-center gap-1.5">
+                  <AminBrandLogo
+                    variant="name"
+                    className="h-[16px] w-auto shrink-0 text-[#D4AF37]"
+                    label="AMIN"
+                  />
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D4AF37]">
+                    CRM Menu
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate font-serif text-base font-bold text-white">
                   {staffUser.name}
                 </p>
                 <p className="text-[10px] uppercase tracking-wider text-white/70">

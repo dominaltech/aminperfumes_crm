@@ -2,7 +2,7 @@
 
 import React from "react";
 
-type LogoVariant = "mark" | "wordmark" | "compact" | "full";
+type LogoVariant = "mark" | "name" | "wordmark" | "compact" | "full";
 
 const MARK_PATHS = (
   <>
@@ -29,7 +29,7 @@ const MARK_PATHS = (
   </>
 );
 
-const WORDMARK_PATHS = (
+const SUBTITLE_PATHS = (
   <>
     <path
       d="M391.93 -354.76 L424.00 -354.76 C424.41 -354.76 424.75 -354.43 424.75 -354.01 L424.75 -354.01 C424.75 -353.60 424.41 -353.27 424.00 -353.27 L391.93 -353.27 C391.51 -353.27 391.18 -353.60 391.18 -354.01 L391.18 -354.01 C391.18 -354.43 391.51 -354.76 391.93 -354.76"
@@ -46,6 +46,11 @@ const WORDMARK_PATHS = (
       fill="currentColor"
       fillRule="nonzero"
     />
+  </>
+);
+
+const NAME_PATHS = (
+  <>
     <path
       d="M438.61 -441.48 L438.61 -447.96 L436.30 -447.96 L436.30 -449.28 L442.49 -449.28 L442.49 -447.96 L440.19 -447.96 L440.19 -441.48 Z Z M443.49 -441.48 L443.49 -449.28 L445.86 -449.28 L447.26 -443.96 L448.64 -449.28 L451.01 -449.28 L451.01 -441.48 L449.55 -441.48 L449.54 -447.62 L448.01 -441.48 L446.49 -441.48 L444.96 -447.62 L444.95 -441.48 Z"
       fill="currentColor"
@@ -56,6 +61,13 @@ const WORDMARK_PATHS = (
       fill="currentColor"
       fillRule="nonzero"
     />
+  </>
+);
+
+const WORDMARK_PATHS = (
+  <>
+    {SUBTITLE_PATHS}
+    {NAME_PATHS}
   </>
 );
 
@@ -76,6 +88,7 @@ const TAGLINE_PATHS = (
 
 const VIEWBOXES: Record<LogoVariant, string> = {
   mark: "255.85 -593.10 83.12 113.34",
+  name: "137.00 -455.00 320.50 93.50",
   wordmark: "135.56 -456.82 323.75 114.38",
   compact: "133.56 -595.10 327.75 254.67",
   full: "133.56 -595.10 327.75 293.24",
@@ -99,8 +112,9 @@ export function AminBrandLogo({
       aria-label={label}
       className={className}
     >
-      {variant !== "wordmark" && MARK_PATHS}
-      {variant !== "mark" && WORDMARK_PATHS}
+      {variant !== "wordmark" && variant !== "name" && MARK_PATHS}
+      {variant === "name" && NAME_PATHS}
+      {(variant === "wordmark" || variant === "compact" || variant === "full") && WORDMARK_PATHS}
       {variant === "full" && TAGLINE_PATHS}
     </svg>
   );
