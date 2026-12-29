@@ -1,4 +1,4 @@
-const CACHE_NAME = "amin-crm-pwa-v5";
+const CACHE_NAME = "amin-crm-pwa-v6";
 const APP_SHELL = [
   "/manifest.json",
   "/icon.svg",
