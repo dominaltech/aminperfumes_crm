@@ -603,7 +603,17 @@ export default function CrmBillingPage() {
                   bringFieldAboveKeyboard(phoneBoxRef.current);
                 }}
                 onChange={(e) => {
-                  updateCustomerPhone(e.target.value);
+                  const raw = e.target.value;
+                  const digits = raw.replace(/\D/g, "");
+                  const cleaned =
+                    raw.includes("+91") ||
+                    raw.trim().startsWith("0") ||
+                    (digits.length >= 12 && digits.startsWith("91"))
+                      ? digits.slice(-10)
+                      : digits.length > 10 && customerPhone.length === 10
+                        ? customerPhone
+                        : digits.slice(0, 10);
+                  updateCustomerPhone(cleaned);
                   setActiveCustDropdown("PHONE");
                   bringFieldAboveKeyboard(phoneBoxRef.current);
                 }}

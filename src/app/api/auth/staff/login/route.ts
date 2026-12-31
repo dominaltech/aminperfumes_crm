@@ -25,11 +25,12 @@ export async function POST(req: NextRequest) {
 
     const sb = getSupabaseAdmin();
     const cleanDigits = rawIdent.replace(/\D/g, "");
-    const isPhoneLookup = /^\d{10}$/.test(cleanDigits) && !/[a-zA-Z]/.test(rawIdent);
+    const isPhoneLookup = cleanDigits.length >= 10 && !/[a-zA-Z]/.test(rawIdent);
+    const phoneDigits = isPhoneLookup ? cleanDigits.slice(-10) : "";
 
     // Safe parameterized single-field lookup (prevents PostgREST .or() filter injection)
-    const { data: user } = isPhoneLookup
-      ? await sb.from("User").select("*").eq("phone", cleanDigits).maybeSingle()
+    const { data: user } = phoneDigits
+      ? await sb.from("User").select("*").eq("phone", phoneDigits).maybeSingle()
       : await sb
           .from("User")
           .select("*")

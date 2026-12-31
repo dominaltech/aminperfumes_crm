@@ -871,7 +871,23 @@ export default function CrmBillsPage() {
                     type="tel"
                     inputMode="numeric"
                     value={editCustPhone}
-                    onChange={(e) => setEditCustPhone(e.target.value)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const d = raw.replace(/\D/g, "");
+                      if (
+                        raw.includes("+91") ||
+                        raw.trim().startsWith("0") ||
+                        (d.length >= 12 && d.startsWith("91"))
+                      ) {
+                        setEditCustPhone(d.slice(-10));
+                      } else {
+                        setEditCustPhone(
+                          d.length > 10 && editCustPhone.length === 10
+                            ? editCustPhone
+                            : d.slice(0, 10)
+                        );
+                      }
+                    }}
                     placeholder="10 digits or Walk-in"
                     className="mt-1 w-full rounded-[4px] border border-[#E5DFD3] bg-white px-3 py-2 text-xs text-[#121212] outline-none focus:border-[#C5A059]"
                   />
