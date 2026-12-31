@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await sb
     .from("Customer")
     .select(
-      "*, orders:Order(totalPaise, orderStatus), bills:Bill(totalPaise, isCancelled)"
+      "*, orders:Order!Order_customerId_fkey(totalPaise, orderStatus), bills:Bill(totalPaise, isCancelled)"
     )
     .order("createdAt", { ascending: false });
 

@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   const sb = getSupabaseAdmin();
   const { data, error } = await sb
     .from("Order")
-    .select("*, customer:Customer(name, phone), items:OrderItem(*)")
+    .select("*, customer:Customer!Order_customerId_fkey(name, phone), items:OrderItem(*)")
     .order("createdAt", { ascending: false })
     .limit(1000);
 
